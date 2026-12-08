@@ -313,6 +313,7 @@ class MessageMapper extends QBMapper {
 			$query = $this->db->getQueryBuilder();
 			$query->update($this->getTableName())
 				->set('thread_root_id', $query->createParameter('thread_root_id'))
+				->set('updated_at', $query->createNamedParameter($this->timeFactory->getTime(), IQueryBuilder::PARAM_INT))
 				->where($query->expr()->eq('id', $query->createParameter('id')));
 
 			foreach ($messages as $message) {
