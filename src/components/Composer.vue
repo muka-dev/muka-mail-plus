@@ -592,7 +592,7 @@ import { TRIGGER_CHANGE_ALIAS, TRIGGER_EDITOR_READY } from '../ckeditor/signatur
 import { getMailvelope } from '../crypto/mailvelope.js'
 import { isPgpgMessage } from '../crypto/pgp.js'
 import logger from '../logger.js'
-import { buildReplyBody } from '../ReplyBuilder.js'
+import { buildReplyBody, prepareOriginalBody } from '../ReplyBuilder.js'
 import { findRecipient } from '../service/AutocompleteService.js'
 import { savePreference } from '../service/PreferenceService.js'
 import { EDITOR_MODE_HTML, EDITOR_MODE_TEXT } from '../store/constants.js'
@@ -1332,14 +1332,14 @@ export default {
 			let body
 			if (this.replyTo && this.isFirstOpen) {
 				body = buildReplyBody(
-					this.editorPlainText ? toPlain(this.body) : toHtml(this.body),
+					prepareOriginalBody(this.body, this.editorPlainText),
 					this.replyTo.from[0],
 					this.replyTo.dateInt,
 					this.mainStore.getPreference('reply-mode', 'top') === 'top',
 				).value
 			} else if (this.forwardFrom && this.isFirstOpen) {
 				body = buildReplyBody(
-					this.editorPlainText ? toPlain(this.body) : toHtml(this.body),
+					prepareOriginalBody(this.body, this.editorPlainText),
 					this.forwardFrom.from[0],
 					this.forwardFrom.dateInt,
 					this.mainStore.getPreference('reply-mode', 'top') === 'top',
@@ -1570,7 +1570,12 @@ export default {
 					}
 				}
 
-				this.autocompleteRecipients = uniqBy('email')(this.autocompleteRecipients.concat(results))
+				const hasName = (recipient) => recipient.label !== recipient.email
+				const named = new Map(results.filter(hasName).map((recipient) => [recipient.email, recipient]))
+				this.autocompleteRecipients = uniqBy('email')([
+					...this.autocompleteRecipients.map((recipient) => named.get(recipient.email) ?? recipient),
+					...results,
+				])
 			})
 		},
 

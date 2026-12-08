@@ -361,7 +361,9 @@ export default function mainStoreActions() {
 		async deleteMailbox({ mailbox }) {
 			return handleHttpAuthErrors(async () => {
 				await deleteMailbox(mailbox.databaseId)
+				const parent = this.getParentMailbox(mailbox.databaseId)
 				this.removeMailboxMutation({ id: mailbox.databaseId })
+				this.removeEmptyLevelsMutation({ id: parent?.databaseId })
 			})
 		},
 		async clearMailbox({ mailbox }) {
@@ -806,6 +808,12 @@ export default function mainStoreActions() {
 				const mailbox = this.getMailbox(mailboxId)
 
 				if (mailbox.isUnified) {
+					// One account's fetch rejecting must not discard every
+					// other account's already-successful envelopes. Promise.all()
+					// rejects as soon as any single promise rejects, so a single
+					// slow/unreachable account used to make the whole unified
+					// mailbox render nothing at all instead of everything except
+					// that one account. See #9072.
 					const fetchIndividualLists = pipe(
 						map((mb) => this.fetchEnvelopes({
 							mailboxId: mb.databaseId,
@@ -813,6 +821,9 @@ export default function mainStoreActions() {
 							addToUnifiedMailboxes: false,
 							sort: this.getPreference('sort-order'),
 							view: this.getPreference('layout-message-view'),
+						}).catch((error) => {
+							logger.error(`Failed to fetch envelopes for unified constituent mailbox ${mb.databaseId}: ${error}`, { error })
+							return []
 						})),
 						Promise.all.bind(Promise),
 						andThen(map(sliceToPage)),
@@ -909,12 +920,18 @@ export default function mainStoreActions() {
 						logger.debug('not enough local envelopes for the next unified page. ' + mbs.length + ' fetches required', {
 							mailboxes: mbs.map((mb) => mb.databaseId),
 						})
+						// Same reasoning as fetchEnvelopes() above: one account
+						// failing must not fail pagination for every other
+						// account sharing this unified mailbox.
 						return pipe(
 							map((mb) => this.fetchNextEnvelopes({
 								mailboxId: mb.databaseId,
 								query,
 								quantity,
 								addToUnifiedMailboxes: false,
+							}).catch((error) => {
+								logger.error(`Failed to fetch next envelopes for unified constituent mailbox ${mb.databaseId}: ${error}`, { error })
+								return []
 							})),
 							Promise.all.bind(Promise),
 							andThen(() => this.fetchNextEnvelopes({
@@ -1572,11 +1589,16 @@ export default function mainStoreActions() {
 				})
 
 				logger.debug(`mailbox ${mailbox.databaseId} renamed to ${newName}`, { mailbox })
+				const parent = this.getParentMailbox(mailbox.databaseId)
 				this.removeMailboxMutation({ id: mailbox.databaseId })
 				this.addMailboxMutation({
 					account,
 					mailbox: newMailbox,
 				})
+				// The server keeps the parent while the renamed mailbox is below it, even where the levels in between are missing in the store
+				if (parent !== undefined && !newMailbox.name.startsWith(parent.name + parent.delimiter)) {
+					this.removeEmptyLevelsMutation({ id: parent.databaseId })
+				}
 			})
 		},
 		async moveMessage({
@@ -2140,10 +2162,23 @@ export default function mainStoreActions() {
 			account,
 			mailbox,
 		}) {
+			// A level without a mailbox of its own keeps its database ID when a mailbox of the same name is created
+			if (this.mailboxes[mailbox.databaseId] !== undefined) {
+				this.updateMailboxMutation({ mailbox })
+				return
+			}
 			addMailboxesToState(this.mailboxes, account, [mailbox])
 		},
 		updateMailboxMutation({ mailbox }) {
 			const account = this.accountsUnmapped[mailbox.accountId]
+			const existing = this.mailboxes[mailbox.databaseId]
+			// The mailbox was removed while the request ran
+			if (existing === undefined) {
+				return
+			}
+			// Only the store knows the sub-mailboxes and loaded envelopes, the server always sends an empty list of sub-mailboxes
+			mailbox.mailboxes = existing.mailboxes
+			mailbox.envelopeLists = existing.envelopeLists
 			transformMailboxName(account, mailbox)
 			Object.defineProperty(mailbox, 'isSubscribed', {
 				get() {
@@ -2169,6 +2204,15 @@ export default function mainStoreActions() {
 				parent.mailboxes.map((mbid) => removeRec(this.mailboxes[mbid]))
 			}
 			removeRec(account)
+		},
+		removeEmptyLevelsMutation({ id }) {
+			// A level without a mailbox of its own only exists for the sub-mailboxes below it
+			let level = this.mailboxes[id]
+			while (level?.attributes?.includes('\\nonexistent') && level.mailboxes.length === 0) {
+				const parent = this.getParentMailbox(level.databaseId)
+				this.removeMailboxMutation({ id: level.databaseId })
+				level = parent
+			}
 		},
 		/**
 		 * Start a new composer session and open the modal.
@@ -2628,20 +2672,20 @@ export default function mainStoreActions() {
 			return this.accountsUnmapped[accountId].mailboxes.map((id) => this.mailboxes[id])
 		},
 		* getRecursiveMailboxIterator(accountId) {
-			for (const mailbox of this.getMailboxes(accountId)) {
-				yield mailbox
-
-				for (const subMailboxId of mailbox.mailboxes) {
-					yield this.getMailbox(subMailboxId)
+			const iterate = function* (store, mailboxes) {
+				for (const mailbox of mailboxes) {
+					yield mailbox
+					yield* iterate(store, mailbox.mailboxes.map((id) => store.getMailbox(id)))
 				}
 			}
+			yield* iterate(this, this.getMailboxes(accountId))
 		},
 		getSubMailboxes(id) {
 			const mailbox = this.getMailbox(id)
 			return mailbox.mailboxes.map((id) => this.mailboxes[id])
 		},
 		getParentMailbox(id) {
-			for (const mailbox of this.getMailboxes(this.getMailbox(id).accountId)) {
+			for (const mailbox of this.getRecursiveMailboxIterator(this.getMailbox(id).accountId)) {
 				if (mailbox.mailboxes.includes(id)) {
 					return mailbox
 				}
