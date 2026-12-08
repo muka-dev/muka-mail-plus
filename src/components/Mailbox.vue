@@ -76,6 +76,9 @@ import useMainStore from '../store/mainStore.js'
 import { mailboxHasRights } from '../util/acl.js'
 import { wait } from '../util/wait.js'
 
+const PREFETCH_SPECIAL_ROLES = ['inbox', 'draft', 'sent', 'trash']
+const MAX_PREFETCH_MAILBOXES = 5
+
 export default {
 	name: 'Mailbox',
 	components: {
@@ -392,16 +395,21 @@ export default {
 			}
 		},
 
+		getMailboxesToPrefetch() {
+			const rank = (mailbox) => {
+				const index = PREFETCH_SPECIAL_ROLES.indexOf(mailbox.specialRole)
+				return index === -1 ? PREFETCH_SPECIAL_ROLES.length : index
+			}
+			return [...this.mainStore.getRecursiveMailboxIterator(this.account.id)]
+				.filter((mailbox) => mailbox.databaseId !== this.mailbox.databaseId
+					&& mailbox.isSubscribed
+					&& !mailbox.attributes?.includes('\\noselect'))
+				.sort((a, b) => rank(a) - rank(b))
+				.slice(0, MAX_PREFETCH_MAILBOXES)
+		},
+
 		async prefetchOtherMailboxes() {
-			for (const mailbox of this.mainStore.getRecursiveMailboxIterator(this.account.id)) {
-				if (mailbox.databaseId === this.mailbox.databaseId) {
-					continue
-				}
-
-				if (!mailbox.isSubscribed || mailbox.attributes?.includes('\\noselect')) {
-					continue
-				}
-
+			for (const mailbox of this.getMailboxesToPrefetch()) {
 				try {
 					const envelopes = await this.mainStore.fetchEnvelopes({
 						mailboxId: mailbox.databaseId,
