@@ -1,0 +1,32 @@
+# Test environment: Nextcloud + this checkout as app "mail" + Dovecot (IMAP, user test/test)
+# Usage: see README.md
+services:
+  db:
+    image: mariadb:11
+    environment: { MYSQL_ROOT_PASSWORD: root, MYSQL_DATABASE: nc, MYSQL_USER: nc, MYSQL_PASSWORD: nc }
+    healthcheck: { test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"], interval: 5s, retries: 30 }
+  imap:
+    image: dovecot/dovecot:2.4.1
+    user: "0"
+    ports: ["1143:143"]
+    volumes: ["./dovecot/dovecot.conf:/etc/dovecot/dovecot.conf:ro", "mail:/srv/vmail"]
+  nc:
+    image: nextcloud:stable-apache
+    depends_on: { db: { condition: service_healthy } }
+    ports: ["8080:80"]
+    environment:
+      MYSQL_HOST: db
+      MYSQL_DATABASE: nc
+      MYSQL_USER: nc
+      MYSQL_PASSWORD: nc
+      NEXTCLOUD_ADMIN_USER: admin
+      NEXTCLOUD_ADMIN_PASSWORD: admin
+      NEXTCLOUD_TRUSTED_DOMAINS: localhost
+    volumes:
+      - nc:/var/www/html
+      - ./seed.php:/seed.php:ro
+      - ${APP_DIR:-../..}:/var/www/html/custom_apps/mail
+
+volumes:
+  mail:
+  nc:

@@ -202,3 +202,9 @@ path = ["tests/data/smime-certs/san-only@imap.localhost.crt", "tests/data/smime-
 precedence = "aggregate"
 SPDX-FileCopyrightText = "2026 CyberMyte, LLC"
 SPDX-License-Identifier = "AGPL-3.0-or-later"
+
+[[annotations]]
+path = ["tests/docker-env/**", "doc/fork-upgrade.md"]
+precedence = "aggregate"
+SPDX-FileCopyrightText = "2026 Nextcloud GmbH and Nextcloud contributors"
+SPDX-License-Identifier = "AGPL-3.0-or-later"
