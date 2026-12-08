@@ -106,7 +106,7 @@ class UserEnabledDisabledListenerTest extends TestCase {
 	public function testHandleSwallowsExceptions(): void {
 		$user = $this->createUserMock('test-user');
 		$event = new UserChangedEvent($user, 'enabled', false, true);
-		$exception = new \RuntimeException('boom');
+		$exception = new \OCP\DB\Exception('boom');
 
 		$this->accountService->expects($this->once())
 			->method('findByUserId')

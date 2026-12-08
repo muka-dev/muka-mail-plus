@@ -45,7 +45,7 @@ class FixBackgroundJobs implements IRepairStep {
 		$output->startProgress(count($accounts));
 		foreach ($accounts as $account) {
 			$user = $this->userManager->get($account->getUserId());
-			if ($user === null || !$user->isEnabled()) {
+			if ($user !== null && !$user->isEnabled()) {
 				$this->accountService->removeBackgroundJobs($account->getId());
 			} else {
 				$this->accountService->scheduleBackgroundJobs($account->getId());

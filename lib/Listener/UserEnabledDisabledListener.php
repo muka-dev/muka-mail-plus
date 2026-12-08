@@ -10,11 +10,11 @@ declare(strict_types=1);
 namespace OCA\Mail\Listener;
 
 use OCA\Mail\Service\AccountService;
+use OCP\DB\Exception;
 use OCP\EventDispatcher\Event;
 use OCP\EventDispatcher\IEventListener;
 use OCP\User\Events\UserChangedEvent;
 use Psr\Log\LoggerInterface;
-use Throwable;
 
 /**
  * @template-implements IEventListener<Event|UserChangedEvent>
@@ -42,7 +42,7 @@ class UserEnabledDisabledListener implements IEventListener {
 					$this->accountService->removeBackgroundJobs($account->getId());
 				}
 			}
-		} catch (Throwable $e) {
+		} catch (Exception $e) {
 			$this->logger->error('Could not update Mail background jobs after user {uid} was ' . ($enabled ? 'enabled' : 'disabled'), [
 				'uid' => $uid,
 				'exception' => $e,

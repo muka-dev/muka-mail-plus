@@ -68,18 +68,18 @@ class FixBackgroundJobsTest extends TestCase {
 				['missing-user', null],
 			]);
 
-		$this->accountService->expects($this->once())
-			->method('scheduleBackgroundJobs')
-			->with(1);
-		$removed = [];
+		$scheduled = [];
 		$this->accountService->expects($this->exactly(2))
-			->method('removeBackgroundJobs')
-			->willReturnCallback(function (int $id) use (&$removed): void {
-				$removed[] = $id;
+			->method('scheduleBackgroundJobs')
+			->willReturnCallback(function (int $id) use (&$scheduled): void {
+				$scheduled[] = $id;
 			});
+		$this->accountService->expects($this->once())
+			->method('removeBackgroundJobs')
+			->with(2);
 
 		$this->step->run($this->output);
 
-		$this->assertEqualsCanonicalizing([2, 3], $removed);
+		$this->assertEqualsCanonicalizing([1, 3], $scheduled);
 	}
 }
