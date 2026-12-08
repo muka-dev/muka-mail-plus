@@ -5,20 +5,45 @@
 -->
 # muka Mail Plus
 
-muka Mail Plus is an unofficial, community-driven fork of [Nextcloud Mail](https://github.com/nextcloud/mail) with a focus on performance in large installations. It is not affiliated with Nextcloud GmbH. The technical app ID stays `mail`, so it is a drop-in replacement: the database, settings and upgrade path of Nextcloud Mail are unchanged. More at [m-ko.de/muka-mail-plus](https://m-ko.de/muka-mail-plus/).
-
-![Downloads](https://img.shields.io/github/downloads/nextcloud/mail/total.svg)
-[![REUSE status](https://api.reuse.software/badge/github.com/nextcloud/mail)](https://api.reuse.software/info/github.com/nextcloud/mail)
-![GitHub Workflow Status](https://img.shields.io/github/actions/workflow/status/nextcloud/mail/test.yml)
-[![Codecov](https://img.shields.io/codecov/c/github/nextcloud/mail)](https://codecov.io/gh/nextcloud/mail)
-[![Renovate](https://img.shields.io/badge/renovate-enabled-brightgreen.svg)](https://github.com/nextcloud/mail/issues/7948)
-
-**💌 A mail app for [Nextcloud](https://nextcloud.com)**
+**Faster, extended, AI-supported drop-in replacement for Nextcloud Mail.** Open source (AGPL-3.0), unofficial fork.
 
 ![](screenshots/mail.png)
 
+muka Mail Plus is a community-driven fork of [Nextcloud Mail](https://github.com/nextcloud/mail) that tracks upstream `main` and adds reviewed changes that upstream has not merged yet. The focus is performance in large installations (many accounts, hundreds of folders, 100k+ messages). It is the first app of the muka family of Nextcloud apps; more will follow.
 
-## Why is this so awesome?
+> **Not affiliated with Nextcloud GmbH.** "Nextcloud" is a trademark of its owner and is used here only to describe what the app works with. The fork carries no warranty and no support promise.
+
+Project page: [m-ko.de/muka-mail-plus](https://m-ko.de/muka-mail-plus/) · [List of merged changes](https://m-ko.de/muka-mail-plus/aenderungen/)
+
+## What it adds
+
+All open upstream pull requests were reviewed; the useful ones are merged here, one merge commit each (`Merge upstream PR #N`), so every change can be traced to its source:
+
+* **Performance and database:** chunked flag changes in large folders, fewer deadlocks when writing previews, correct search pagination beyond 1,000 hits, shorter favicon timeouts, less prefetch work.
+* **Stability and folder handling** for accounts with very many folders.
+* **HTML, attachments and security** fixes.
+* **Usability** improvements.
+
+Planned: incremental threading, token-based sync, and account groups for large setups ([issues](https://github.com/muka-dev/nc-mail-plus/issues)). There are no speed measurements yet, so no performance numbers are promised.
+
+## AI features
+
+Inherited from Nextcloud Mail and opt-in: priority inbox (a classifier trained on-premises on the user's own data), thread summaries and follow-up detection through the configured Nextcloud text processing backend. Nothing leaves the server unless the admin configures an external backend.
+
+## Drop-in installation
+
+The app ID stays `mail` and the namespace stays `OCA\Mail`. The fork reads and writes the same database tables and settings as Nextcloud Mail, so accounts, mailboxes and settings carry over. That also means **the fork and the original cannot be installed side by side**, and going back later depends on the schema versions.
+
+The current version is an alpha for Nextcloud 33 to 36 (PHP 8.2 to 8.6). There are no release tarballs yet; install from source:
+
+1. **Back up** the database and the `apps/mail` directory.
+2. Disable the original: `occ app:disable mail`
+3. Replace `apps/mail` with a checkout of this repository and build it (needs Node.js and composer): `make dev-setup && npm run build`
+4. Enable it and migrate: `occ app:enable mail && occ upgrade`
+
+Try it on a test instance first.
+
+## What it inherits from Nextcloud Mail
 
 * **🚀 Integration with other Nextcloud apps!** Currently Contacts, Calendar, Files & Tasks – more to come.
 * **📥 Multiple mail accounts!** Personal and company account? No problem, and a nice unified inbox. Connect any IMAP account.
@@ -28,7 +53,9 @@ muka Mail Plus is an unofficial, community-driven fork of [Nextcloud Mail](https
 * **🙈 We’re not reinventing the wheel!** Based on the great [Horde](https://www.horde.org) libraries.
 * **📬 Want to host your own mail server?** We don’t have to reimplement this as you could set up [Mail-in-a-Box](https://mailinabox.email), [Stalwart](https://stalw.art) or [Dovecot](https://www.dovecot.org)!
 
-If you experience any issues or have any suggestions for improvement, use the [issue tracker](https://github.com/nextcloud/mail/issues). Please follow the [issue template chooser](https://github.com/nextcloud/mail/issues/new/choose) so we get the info needed to debug and fix the problem. Thanks!
+## Contributing
+
+Bug reports, feature wishes and questions: [fork issue tracker](https://github.com/muka-dev/nc-mail-plus/issues). Fixes that apply to Nextcloud Mail in general are better proposed to [upstream](https://github.com/nextcloud/mail) first. See [AGENTS.md](AGENTS.md) and [.github/CONTRIBUTING.md](.github/CONTRIBUTING.md) for conventions.
 
 ## Ethical AI Rating
 
@@ -49,20 +76,9 @@ The rating depends on the installed text processing backend. See [the rating ove
 
 Learn more about the Nextcloud Ethical AI Rating [in our blog](https://nextcloud.com/blog/nextcloud-ethical-ai-rating/).
 
-## Maintainers
+## Upstream maintainers
 
-* [@ChristophWurst](https://github.com/ChristophWurst)
-* [@GretaD](https://github.com/GretaD)
-* [@kesselb](https://github.com/kesselb)
-
-## Installation
-
-The app is distributed through the [app store](https://apps.nextcloud.com/apps/mail) and you can install it [right from your Nextcloud installation](https://docs.nextcloud.com/server/stable/admin_manual/apps_management.html).
-
-Release tarballs are hosted at https://github.com/nextcloud-releases/mail/releases.
-
-## Get on board
-For new contributors, please check out [ContributingToNextcloudIntroductoryWorkshop](https://github.com/sleepypioneer/ContributingToNextcloudIntroductoryWorkshop)
+Nextcloud Mail is developed by [@ChristophWurst](https://github.com/ChristophWurst), [@GretaD](https://github.com/GretaD) and [@kesselb](https://github.com/kesselb) and many contributors. See [AUTHORS.md](AUTHORS.md).
 
 ## Development setup
 
@@ -74,14 +90,11 @@ Once npm and Node.js are installed, PHP and JavaScript dependencies can be insta
 make dev-setup
 ```
 
-We are also available on [our public Mail development chat](https://cloud.nextcloud.com/call/5qb8fujz), if you want to join the development discussion. Please report bugs [here on Github](https://github.com/nextcloud/mail/issues/new/choose) and open any questions and support tickets at [the community forum](https://help.nextcloud.com/c/apps/mail).
-
 ## Documentation
 
-Need help? Check out our documentation. It's split into three parts.
-* [Admin documentation](https://docs.nextcloud.com/server/stable/admin_manual/groupware/mail.html) (installation, configuration, troubleshooting)
-* [Developer documentation](doc/developer.md) (developer setup, nightly builds)
-* [User documentation](https://docs.nextcloud.com/server/stable/user_manual/en/groupware/mail.html) (usage)
+* [Developer documentation](doc/developer.md)
+* [Admin documentation of Nextcloud Mail](https://docs.nextcloud.com/server/stable/admin_manual/groupware/mail.html) and [user documentation](https://docs.nextcloud.com/server/stable/user_manual/en/groupware/mail.html) (apply as long as the fork is a drop-in)
 
 ## Credits
+
 This project uses [CKEditor](https://ckeditor.com), which is licensed under the [GPLv2](https://www.gnu.org/licenses/old-licenses/gpl-2.0.html).
