@@ -257,7 +257,7 @@ final class SyncServiceTest extends TestCase {
 			->willReturn([3]);
 		$this->messageMapper->expects($this->once())
 			->method('findByMailboxAndIds')
-			->with($mailbox, 'user', [3, 1, 2])
+			->with($mailbox, 'user', [3, 1, 2], true)
 			->willReturn([]);
 
 		$response = $this->syncService->syncMailbox(

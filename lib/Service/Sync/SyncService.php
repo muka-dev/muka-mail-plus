@@ -224,7 +224,7 @@ class SyncService {
 		$isNew = array_flip($newIds);
 		$new = [];
 		$changed = [];
-		foreach ($this->messageMapper->findByMailboxAndIds($mailbox, $account->getUserId(), [...$newIds, ...$changedIds]) as $message) {
+		foreach ($this->messageMapper->findByMailboxAndIds($mailbox, $account->getUserId(), [...$newIds, ...$changedIds], true) as $message) {
 			if (isset($isNew[$message->getId()])) {
 				$new[] = $message;
 			} else {
