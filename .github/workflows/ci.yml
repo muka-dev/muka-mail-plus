@@ -1,0 +1,59 @@
+# SPDX-FileCopyrightText: 2026 Nextcloud GmbH and Nextcloud contributors
+# SPDX-License-Identifier: AGPL-3.0-or-later
+name: CI
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.head_ref || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  php-unit:
+    runs-on: ubuntu-latest
+    name: PHP unit tests (NC stable33, PHP 8.2)
+    steps:
+      - name: Set up Nextcloud env
+        uses: nextcloud/setup-server-action@34b73d5b0e3633f83a52227d00cc2a6c41d01d9a # v1.0.0
+        with:
+          nextcloud-version: stable33
+          php-version: '8.2'
+          php-coverage: none
+          node-version: 'false'
+          install: true
+      - name: Checkout app
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: nextcloud/apps/mail
+      - name: Get composer cache dir
+        id: composer-cache
+        run: echo "dir=$(composer config cache-files-dir)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        with:
+          path: ${{ steps.composer-cache.outputs.dir }}
+          key: composer-${{ hashFiles('nextcloud/apps/mail/composer.lock', 'nextcloud/apps/mail/vendor-bin/*/composer.lock') }}
+          restore-keys: composer-
+      - name: Install dependencies
+        working-directory: nextcloud/apps/mail
+        run: composer install
+      - name: Run tests
+        working-directory: nextcloud/apps/mail
+        run: composer run test:unit
+
+  js:
+    runs-on: ubuntu-latest
+    name: JS lint and unit tests
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run test:unit
