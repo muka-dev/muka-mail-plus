@@ -86,6 +86,24 @@ describe('Mailbox', () => {
 		expect(store.fetchEnvelopes).not.toHaveBeenCalledWith(expect.objectContaining({ mailboxId: 24 }))
 	})
 
+	it('prefetches the special folders first and at most five folders in navigation order', () => {
+		store.getRecursiveMailboxIterator = vi.fn().mockReturnValue([
+			{ databaseId: 22, isSubscribed: true, specialRole: 'inbox' },
+			{ databaseId: 30, isSubscribed: true },
+			{ databaseId: 31, isSubscribed: false },
+			{ databaseId: 32, isSubscribed: true, specialRole: 'trash' },
+			{ databaseId: 33, isSubscribed: true },
+			{ databaseId: 34, isSubscribed: true, specialRole: 'sent' },
+			{ databaseId: 35, isSubscribed: true },
+			{ databaseId: 36, isSubscribed: true, specialRole: 'drafts' },
+		])
+		const view = mountMailbox()
+
+		const ids = view.vm.getMailboxesToPrefetch().map((mailbox) => mailbox.databaseId)
+
+		expect(ids).toEqual([36, 34, 32, 30, 33])
+	})
+
 	it('removes its bus handlers when unmounted', () => {
 		const view = mountMailbox()
 		const bus = view.props('bus')

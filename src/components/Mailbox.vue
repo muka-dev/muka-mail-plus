@@ -76,7 +76,7 @@ import useMainStore from '../store/mainStore.js'
 import { mailboxHasRights } from '../util/acl.js'
 import { wait } from '../util/wait.js'
 
-const PREFETCH_SPECIAL_ROLES = ['inbox', 'draft', 'sent', 'trash']
+const PREFETCH_SPECIAL_ROLES = ['inbox', 'drafts', 'sent', 'trash']
 const MAX_PREFETCH_MAILBOXES = 5
 
 export default {
