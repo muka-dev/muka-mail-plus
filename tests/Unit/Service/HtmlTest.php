@@ -303,7 +303,6 @@ final class HtmlTest extends TestCase {
 
 	public function testSanitizeHtmlMailBodyKeepsFragmentBeforeAppendedDocument(): void {
 		$urlGenerator = $this->createStub(IURLGenerator::class);
-		$request = $this->createStub(IRequest::class);
 		$hmacGenerator = $this->createStub(ProxyHmacGenerator::class);
 		$mailBody = <<<'HTML'
 			<p>Hello,</p>
@@ -318,7 +317,7 @@ final class HtmlTest extends TestCase {
 			</html>
 			HTML;
 
-		$html = new Html($urlGenerator, $request, $hmacGenerator);
+		$html = new Html($urlGenerator, $hmacGenerator);
 		$result = $html->sanitizeHtmlMailBody(42, $mailBody, []);
 
 		$this->assertStringContainsString('Daily report', $result);
@@ -329,7 +328,6 @@ final class HtmlTest extends TestCase {
 
 	public function testSanitizeHtmlMailBodyKeepsContentAfterBody(): void {
 		$urlGenerator = $this->createStub(IURLGenerator::class);
-		$request = $this->createStub(IRequest::class);
 		$hmacGenerator = $this->createStub(ProxyHmacGenerator::class);
 		$mailBody = <<<'HTML'
 			<!DOCTYPE html>
@@ -340,7 +338,7 @@ final class HtmlTest extends TestCase {
 			<p>Footer content</p>
 			HTML;
 
-		$html = new Html($urlGenerator, $request, $hmacGenerator);
+		$html = new Html($urlGenerator, $hmacGenerator);
 		$result = $html->sanitizeHtmlMailBody(42, $mailBody, []);
 
 		$this->assertStringContainsString('Report content', $result);
@@ -350,7 +348,6 @@ final class HtmlTest extends TestCase {
 
 	public function testSanitizeHtmlMailBodyDoesNotRewriteNormalDocuments(): void {
 		$urlGenerator = $this->createStub(IURLGenerator::class);
-		$request = $this->createStub(IRequest::class);
 		$hmacGenerator = $this->createStub(ProxyHmacGenerator::class);
 		$mailBody = <<<'HTML'
 			<!DOCTYPE html>
@@ -360,7 +357,7 @@ final class HtmlTest extends TestCase {
 			</html>
 			HTML;
 
-		$html = new Html($urlGenerator, $request, $hmacGenerator);
+		$html = new Html($urlGenerator, $hmacGenerator);
 		$result = $html->sanitizeHtmlMailBody(42, $mailBody, []);
 
 		$this->assertStringContainsString('Report content', $result);
@@ -386,10 +383,9 @@ final class HtmlTest extends TestCase {
 	private function sanitizeMailBody(string $body): string {
 		$urlGenerator = $this->createStub(IURLGenerator::class);
 		$urlGenerator->method('linkToRoute')->willReturn('/apps/mail/proxy?id=42&hmac=abc');
-		$request = $this->createStub(IRequest::class);
 		$hmacGenerator = $this->createStub(ProxyHmacGenerator::class);
 
-		$html = new Html($urlGenerator, $request, $hmacGenerator);
+		$html = new Html($urlGenerator, $hmacGenerator);
 
 		return $html->sanitizeHtmlMailBody(42, $body, []);
 	}
