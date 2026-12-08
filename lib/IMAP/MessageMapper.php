@@ -27,6 +27,7 @@ use Horde_Mime_Headers_ContentTransferEncoding;
 use Horde_Mime_Part;
 use Html2Text\Html2Text;
 use OCA\Mail\Attachment;
+use OCA\Mail\Db\LocalMessage;
 use OCA\Mail\Db\Mailbox;
 use OCA\Mail\Exception\ServiceException;
 use OCA\Mail\Exception\SmimeDecryptException;
@@ -274,11 +275,20 @@ class MessageMapper {
 		$query->flags();
 		$query->uid();
 		$query->imapDate();
-		$query->headerText(
+		$query->headers(
+			'syncFields',
 			[
-				'cache' => true,
-				'peek' => true,
-			]
+				'references',
+				'disposition-notification-to',
+				'dkim-signature',
+				'list-unsubscribe',
+				'list-unsubscribe-post',
+				LocalMessage::HEADER_AI_GENERATED,
+				'from',
+				'reply-to',
+				'date',
+			],
+			['peek' => true],
 		);
 
 		if (is_array($ids)) {
@@ -325,27 +335,24 @@ class MessageMapper {
 	}
 
 	/**
-	 * @param Horde_Imap_Client_Base $client
-	 * @param string $sourceFolderId
-	 * @param int $messageId
-	 * @param string $destFolderId
-	 * @return ?int the new UID (or null if couldn't be determined)
+	 * @param int[] $uids
+	 * @return array<int, int> new UIDs keyed by old UID; a message is missing if its new UID couldn't be determined
+	 *
+	 * @throws ServiceException
 	 */
 	public function move(Horde_Imap_Client_Base $client,
 		string $sourceFolderId,
-		int $messageId,
-		string $destFolderId): ?int {
+		array $uids,
+		string $destFolderId): array {
+		// Horde reads COPYUID ranges in ascending order, but some servers (Courier) echo the request order
+		sort($uids, SORT_NUMERIC);
 		try {
 			$mapping = $client->copy($sourceFolderId, $destFolderId,
 				[
-					'ids' => new Horde_Imap_Client_Ids($messageId),
+					'ids' => new Horde_Imap_Client_Ids($uids),
 					'move' => true,
 					'force_map' => true,
 				]);
-
-			// There won't be a mapping if the IMAP server does not support UIDPLUS and the message
-			// has no Message-ID header. This is extremely rare, but this case needs to be handled.
-			return $mapping[$messageId] ?? null;
 		} catch (Horde_Imap_Client_Exception $e) {
 			$this->logger->debug($e->getMessage(),
 				[
@@ -354,11 +361,15 @@ class MessageMapper {
 			);
 
 			throw new ServiceException(
-				"Could not move message $$messageId from $sourceFolderId to $destFolderId",
+				'Could not move ' . count($uids) . " messages from $sourceFolderId to $destFolderId",
 				0,
 				$e
 			);
 		}
+
+		// There won't be a mapping if the IMAP server does not support UIDPLUS and the message
+		// has no Message-ID header. This is extremely rare, but this case needs to be handled.
+		return is_array($mapping) ? $mapping : [];
 	}
 
 	public function markAllRead(Horde_Imap_Client_Base $client,
@@ -371,16 +382,19 @@ class MessageMapper {
 	}
 
 	/**
+	 * @param int[] $uids
+	 *
 	 * @throws ServiceException
 	 */
 	public function expunge(Horde_Imap_Client_Base $client,
 		string $mailbox,
-		int $id): void {
+		array $uids): void {
+		sort($uids, SORT_NUMERIC);
 		try {
 			$client->expunge(
 				$mailbox,
 				[
-					'ids' => new Horde_Imap_Client_Ids([$id]),
+					'ids' => new Horde_Imap_Client_Ids($uids),
 					'delete' => true,
 				]);
 		} catch (Horde_Imap_Client_Exception $e) {
@@ -390,10 +404,10 @@ class MessageMapper {
 				]
 			);
 
-			throw new ServiceException("Could not expunge message $id", 0, $e);
+			throw new ServiceException('Could not expunge ' . count($uids) . ' messages', 0, $e);
 		}
 
-		$this->logger->info("Message expunged: $id from mailbox $mailbox");
+		$this->logger->info("Messages expunged from mailbox $mailbox", ['uids' => $uids]);
 	}
 
 	/**

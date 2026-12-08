@@ -15,6 +15,8 @@ use OCA\Mail\Db\Mailbox;
 use OCA\Mail\Db\MailboxMapper;
 use OCA\Mail\Db\Message;
 use OCA\Mail\Db\MessageMapper as DbMessageMapper;
+use OCA\Mail\Db\MessageTagChangeMapper;
+use OCA\Mail\Db\MessageTags;
 use OCA\Mail\Db\MessageTagsMapper;
 use OCA\Mail\Db\Tag;
 use OCA\Mail\Db\TagMapper;
@@ -32,12 +34,18 @@ use OCA\Mail\Model\IMAPMessage;
 use OCA\Mail\Protocol\ProtocolFactory;
 use OCA\Mail\Service\Search\SearchQuery;
 use OCP\AppFramework\Db\DoesNotExistException;
+use OCP\AppFramework\Db\TTransactional;
 use OCP\EventDispatcher\IEventDispatcher;
+use OCP\IDBConnection;
 use Psr\Log\LoggerInterface;
+use function array_chunk;
 use function array_map;
 use function array_values;
 
 class MailManager {
+	use TTransactional;
+
+	public const BULK_OPERATION_CHUNK_SIZE = 1000;
 
 	public function __construct(
 		private readonly MailboxMapper $mailboxMapper,
@@ -49,6 +57,8 @@ class MailManager {
 		private readonly ProtocolFactory $protocolFactory,
 		private readonly ImapFlag $imapFlag,
 		private readonly ThreadMapper $threadMapper,
+		private readonly MessageTagChangeMapper $messageTagChangeMapper,
+		private readonly IDBConnection $db,
 	) {
 	}
 
@@ -123,13 +133,12 @@ class MailManager {
 	 * @throws ServiceException
 	 */
 	public function clearMailbox(Account $account, Mailbox $mailbox): void {
-		$uids = $this->dbMessageMapper->findAllUids($mailbox);
-		if ($uids === []) {
-			return;
+		$ids = $this->dbMessageMapper->findAllIds($mailbox);
+		foreach (array_chunk($ids, self::BULK_OPERATION_CHUNK_SIZE) as $chunk) {
+			// deleteMessages already moves to trash, or expunges if the mailbox is the trash
+			$messages = $this->dbMessageMapper->findByMailboxAndIds($mailbox, $account->getUserId(), $chunk);
+			$this->deleteMessages($account, $mailbox, ...$messages);
 		}
-		// deleteMessages already moves to trash, or expunges if the mailbox is the trash
-		$messages = $this->dbMessageMapper->findByUids($mailbox, $uids);
-		$this->deleteMessages($account, $mailbox, ...$messages);
 	}
 
 	//** ============================ Message Operations ============================ */
@@ -340,6 +349,9 @@ class MailManager {
 		$mutatedMessages = $this->protocolFactory
 			->messageConnector($account)
 			->flagMessages($account, $mailbox, $flag, $value, ...$messages);
+		if ($mutatedMessages === []) {
+			return;
+		}
 
 		// update local store
 		$this->dbMessageMapper->updateBulk($account, false, ...$mutatedMessages);
@@ -367,6 +379,9 @@ class MailManager {
 		$mutatedMessages = $this->protocolFactory
 			->messageConnector($account)
 			->tagMessages($account, $mailbox, $tag, $value, ...$messages);
+		if ($mutatedMessages === []) {
+			return;
+		}
 
 		// update local store
 		$this->dbMessageMapper->updateBulk($account, true, ...$mutatedMessages);
@@ -376,12 +391,16 @@ class MailManager {
 	 * @throws ServiceException
 	 */
 	public function markFolderAsRead(Account $account, Mailbox $mailbox): void {
-		// find all messages in mailbox with their remote ids
-		$messages = $this->dbMessageMapper->findByUids($mailbox, $this->dbMessageMapper->findAllUids($mailbox));
-		if ($messages === []) {
-			return;
+		// messages synced while the remote is updated may not be read on the remote
+		$highestId = $this->dbMessageMapper->findHighestId($mailbox);
+
+		$this->protocolFactory
+			->messageConnector($account)
+			->markFolderRead($account, $mailbox);
+
+		if ($highestId !== null) {
+			$this->dbMessageMapper->markReadUpToId($mailbox, $highestId);
 		}
-		$this->flagMessages($account, $mailbox, 'seen', true, ...$messages);
 	}
 
 	public function getThread(Account $account, string $threadRootId): array {
@@ -594,10 +613,11 @@ class MailManager {
 
 		// find all messages with this tag (independent of the account)
 		$messageTags = $this->messageTagsMapper->getMessagesByTag($id);
+		$messageIds = array_values(array_unique(array_map(static fn (MessageTags $messageTag): string => $messageTag->getImapMessageId(), $messageTags)));
 
 		foreach ($accounts as $account) {
 			try {
-				$messages = array_merge(... array_map(fn ($messageTag) => $this->getByMessageId($account, $messageTag->getImapMessageId()), array_values($messageTags)));
+				$messages = array_merge(... array_map(fn (string $messageId): array => $this->getByMessageId($account, $messageId), $messageIds));
 			} catch (DoesNotExistException $e) {
 				throw new ClientException('Messages not found', 0, $e);
 			}
@@ -621,11 +641,14 @@ class MailManager {
 		}
 
 		// update the local store
-		foreach ($messageTags as $messageTag) {
-			$this->messageTagsMapper->delete($messageTag);
-		}
+		return $this->atomic(function () use ($messageTags, $userId, $messageIds, $tag): Tag {
+			foreach ($messageTags as $messageTag) {
+				$this->messageTagsMapper->delete($messageTag);
+			}
+			$this->messageTagChangeMapper->insertBulk($userId, $messageIds);
 
-		return $this->tagMapper->delete($tag);
+			return $this->tagMapper->delete($tag);
+		}, $this->db);
 	}
 
 }

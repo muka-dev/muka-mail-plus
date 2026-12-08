@@ -76,6 +76,11 @@ import useMainStore from '../store/mainStore.js'
 import { mailboxHasRights } from '../util/acl.js'
 import { wait } from '../util/wait.js'
 
+const PREFETCH_SPECIAL_ROLES = ['inbox', 'drafts', 'sent', 'trash']
+const MAX_PREFETCH_MAILBOXES = 5
+const MAX_LOCKED_RETRIES = 20
+const LOCKED_RETRY_DELAY = 15 * 1000
+
 export default {
 	name: 'Mailbox',
 	components: {
@@ -144,6 +149,7 @@ export default {
 			refreshing: false,
 			loadingMore: false,
 			loadingEnvelopes: false,
+			lockedRetries: 0,
 			loadingCacheInitialization: false,
 			loadMailboxInterval: undefined,
 			expanded: false,
@@ -194,6 +200,7 @@ export default {
 
 	watch: {
 		mailbox() {
+			this.lockedRetries = 0
 			this.loadEnvelopes()
 				.then(() => {
 					logger.debug(`syncing mailbox ${this.mailbox.databaseId} (${this.query}) after folder change`)
@@ -202,6 +209,7 @@ export default {
 		},
 
 		searchQuery() {
+			this.lockedRetries = 0
 			this.loadEnvelopes()
 		},
 
@@ -241,6 +249,7 @@ export default {
 	},
 
 	unmounted() {
+		this.isUnmounted = true
 		this.bus.off('loadMore', this.onScroll)
 		this.bus.off('delete', this.onDelete)
 		this.bus.off('move', this.onMove)
@@ -302,13 +311,25 @@ export default {
 				logger.debug(envelopes.length + ' envelopes fetched', { envelopes })
 
 				this.syncedMailboxes.add(this.mailbox.databaseId + (this.searchQuery ?? ''))
+				this.lockedRetries = 0
 				this.loadingEnvelopes = false
 			} catch (error) {
 				await matchError(error, {
 					[MailboxLockedError.getName()]: async (error) => {
-						logger.info(`Mailbox ${this.mailbox.databaseId} (${this.searchQuery}) is locked`, { error })
-						await wait(15 * 1000)
-						// Keep trying
+						if (this.lockedRetries >= MAX_LOCKED_RETRIES) {
+							logger.error(`Mailbox ${this.mailbox.databaseId} (${this.searchQuery}) is still locked after ${this.lockedRetries} attempts, giving up`, { error })
+							this.loadingEnvelopes = false
+							return
+						}
+
+						this.lockedRetries++
+						logger.info(`Mailbox ${this.mailbox.databaseId} (${this.searchQuery}) is locked, retrying (attempt ${this.lockedRetries}/${MAX_LOCKED_RETRIES})`, { error })
+						const { databaseId } = this.mailbox
+						const { searchQuery } = this
+						await wait(LOCKED_RETRY_DELAY)
+						if (this.isUnmounted || databaseId !== this.mailbox.databaseId || searchQuery !== this.searchQuery) {
+							return
+						}
 						await this.loadEnvelopes()
 					},
 					[MailboxNotCachedError.getName()]: async (error) => {
@@ -383,16 +404,21 @@ export default {
 			}
 		},
 
+		getMailboxesToPrefetch() {
+			const rank = (mailbox) => {
+				const index = PREFETCH_SPECIAL_ROLES.indexOf(mailbox.specialRole)
+				return index === -1 ? PREFETCH_SPECIAL_ROLES.length : index
+			}
+			return [...this.mainStore.getRecursiveMailboxIterator(this.account.id)]
+				.filter((mailbox) => mailbox.databaseId !== this.mailbox.databaseId
+					&& mailbox.isSubscribed
+					&& !mailbox.attributes?.includes('\\noselect'))
+				.sort((a, b) => rank(a) - rank(b))
+				.slice(0, MAX_PREFETCH_MAILBOXES)
+		},
+
 		async prefetchOtherMailboxes() {
-			for (const mailbox of this.mainStore.getRecursiveMailboxIterator(this.account.id)) {
-				if (mailbox.databaseId === this.mailbox.databaseId) {
-					continue
-				}
-
-				if (!mailbox.isSubscribed || mailbox.attributes?.includes('\\noselect')) {
-					continue
-				}
-
+			for (const mailbox of this.getMailboxesToPrefetch()) {
 				try {
 					const envelopes = await this.mainStore.fetchEnvelopes({
 						mailboxId: mailbox.databaseId,

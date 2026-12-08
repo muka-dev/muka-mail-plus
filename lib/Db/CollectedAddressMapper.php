@@ -17,6 +17,7 @@ use function array_map;
  * @template-extends QBMapper<CollectedAddress>
  */
 class CollectedAddressMapper extends QBMapper {
+	private const AUTOCOMPLETE_LIMIT = 20;
 	/**
 	 * @param IDBConnection $db
 	 */
@@ -34,14 +35,18 @@ class CollectedAddressMapper extends QBMapper {
 	 */
 	public function findMatching($userId, $query) {
 		$qb = $this->db->getQueryBuilder();
+		$pattern = '%' . $this->db->escapeLikeParameter($query) . '%';
 		$dbQuery = $qb
 			->select('*')
 			->from($this->getTableName())
 			->where($qb->expr()->eq('user_id', $qb->createNamedParameter($userId)))
 			->andWhere($qb->expr()->orX(
-				$qb->expr()->iLike('email', $qb->createNamedParameter("%$query%")),
-				$qb->expr()->iLike('display_name', $qb->createNamedParameter("%$query%"))
-			));
+				$qb->expr()->iLike('email', $qb->createNamedParameter($pattern)),
+				$qb->expr()->iLike('display_name', $qb->createNamedParameter($pattern))
+			))
+			->orderBy('email', 'ASC')
+			->addOrderBy('id', 'ASC')
+			->setMaxResults(self::AUTOCOMPLETE_LIMIT);
 
 		return $this->findEntities($dbQuery);
 	}

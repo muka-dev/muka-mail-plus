@@ -144,6 +144,10 @@ import useOutboxStore from '../outboxStore.js'
  */
 
 const sliceToPage = slice(0, PAGE_SIZE)
+// A round caches up to 5000 messages (ImapToDbSynchronizer::MAX_NEW_MESSAGES)
+const MAX_SYNC_INCOMPLETE_ATTEMPTS = 500
+const SYNC_INCOMPLETE_RETRY_DELAY = 1000
+const MAX_SYNC_LOCKED_ATTEMPTS = 40
 
 const findIndividualMailboxes = curry((getMailboxes, specialRole) => pipe(
 	filter(complement(prop('isUnified'))),
@@ -476,13 +480,8 @@ export default function mainStoreActions() {
 					})))
 				}
 
-				const updated = { ...mailbox }
-				updated.unread = 0
-
 				await markMailboxRead(mailboxId)
-				this.updateMailboxMutation({
-					mailbox: updated,
-				})
+				this.setMailboxUnreadCountMutation({ id: mailboxId, unread: 0 })
 
 				await this.syncEnvelopes({
 					accountId,
@@ -849,6 +848,15 @@ export default function mainStoreActions() {
 						envelopes,
 						addToUnifiedMailboxes,
 					}))),
+					andThen(tap((envelopes) => {
+						// The response can come from the HTTP cache and be older than the list's sync marker
+						if (includeCacheBuster) {
+							this.markEnvelopesForRefreshMutation({
+								mailboxId,
+								ids: envelopes.map((envelope) => envelope.databaseId),
+							})
+						}
+					})),
 				)(mailbox.accountId, mailboxId, query, undefined, PAGE_SIZE, this.getPreference('sort-order'), this.getPreference('layout-message-view'), includeCacheBuster ? mailbox.cacheBuster : undefined)
 			})
 		},
@@ -995,6 +1003,7 @@ export default function mainStoreActions() {
 			mailboxId,
 			query,
 			init = false,
+			attempt = 0,
 		}) {
 			return handleHttpAuthErrors(async () => {
 				logger.debug(`starting mailbox sync of ${mailboxId} (${query})`)
@@ -1033,8 +1042,11 @@ export default function mainStoreActions() {
 
 				const ids = this.getEnvelopes(mailboxId, query).map((env) => env.databaseId)
 				const lastTimestamp = this.getPreference('sort-order') === 'newest' ? null : this.getEnvelopes(mailboxId, query)[0]?.dateInt
+				const changedSince = mailbox.syncedAt?.[normalizedEnvelopeListId(query)]
+				const refreshIds = ids.filter((id) => mailbox.refreshIds?.has(id))
+				this.unmarkEnvelopesForRefreshMutation({ mailboxId, ids: refreshIds })
 				logger.debug(`mailbox sync of ${mailboxId} (${query}) has ${ids.length} known IDs. ${lastTimestamp} is the last known message timestamp`, { mailbox })
-				return syncEnvelopesExternal(mailbox.accountId, mailboxId, ids, lastTimestamp, query, init, this.getPreference('sort-order'), this.getPreference('layout-message-view'))
+				return syncEnvelopesExternal(mailbox.accountId, mailboxId, ids, lastTimestamp, query, init, this.getPreference('sort-order'), this.getPreference('layout-message-view'), changedSince, refreshIds)
 					.then((syncData) => {
 						logger.debug(`mailbox ${mailboxId} (${query}) synchronized, ${syncData.newMessages.length} new, ${syncData.changedMessages.length} changed and ${syncData.vanishedMessages.length} vanished messages`)
 
@@ -1065,23 +1077,41 @@ export default function mainStoreActions() {
 							})
 							// Already removed from unified inbox
 						})
+						if (syncData.unreadThreadIds) {
+							this.setThreadHasUnreadMutation({
+								ids,
+								unreadThreadIds: syncData.unreadThreadIds,
+							})
+						}
 
 						this.setMailboxUnreadCountMutation({
 							id: mailboxId,
 							unread: syncData.stats.unread,
 						})
+						this.setEnvelopeListSyncedAtMutation({
+							mailboxId,
+							query,
+							syncedAt: syncData.syncedAt,
+						})
 
 						return syncData.newMessages
 					})
 					.catch((error) => {
+						this.markEnvelopesForRefreshMutation({ mailboxId, ids: refreshIds })
 						return matchError(error, {
 							[SyncIncompleteError.getName()]: () => {
-								logger.warn(`(initial) sync of mailbox ${mailboxId} (${query}) is incomplete, retriggering`)
-								return this.syncEnvelopes({
+								if (attempt >= MAX_SYNC_INCOMPLETE_ATTEMPTS) {
+									logger.error(`sync of mailbox ${mailboxId} (${query}) is still incomplete after ${attempt} attempts, giving up until the next sync`, { mailboxId, query, attempt })
+									throw new SyncIncompleteError(`Sync of mailbox ${mailboxId} did not complete after ${attempt} attempts`)
+								}
+
+								logger.warn(`(initial) sync of mailbox ${mailboxId} (${query}) is incomplete, retriggering (attempt ${attempt + 1}/${MAX_SYNC_INCOMPLETE_ATTEMPTS})`)
+								return wait(SYNC_INCOMPLETE_RETRY_DELAY).then(() => this.syncEnvelopes({
 									mailboxId,
 									query,
 									init,
-								})
+									attempt: attempt + 1,
+								}))
 							},
 							[CouldNotConnectError.getName()]: (error) => {
 								logger.info(`Sync failed because account ${mailbox.accountId} cannot connect`, { error })
@@ -1098,11 +1128,17 @@ export default function mainStoreActions() {
 									throw error
 								}
 
-								logger.info('Sync failed because the mailbox is locked, retriggering', { error })
+								if (attempt >= MAX_SYNC_LOCKED_ATTEMPTS) {
+									logger.error(`Sync of mailbox ${mailboxId} (${query}) failed because the mailbox is still locked after ${attempt} attempts, giving up`, { error, mailboxId, query, attempt })
+									throw error
+								}
+
+								logger.info(`Sync failed because the mailbox is locked, retriggering (attempt ${attempt + 1}/${MAX_SYNC_LOCKED_ATTEMPTS})`, { error })
 								return wait(1500).then(() => this.syncEnvelopes({
 									mailboxId,
 									query,
 									init,
+									attempt: attempt + 1,
 								}))
 							},
 							default(error) {
@@ -2298,13 +2334,16 @@ export default function mainStoreActions() {
 			const listId = normalizedEnvelopeListId(query)
 			const orderByDateInt = orderBy(idToDateInt, this.preferences['sort-order'] === 'newest' ? 'desc' : 'asc')
 
+			const dirtyMailboxes = new Set()
+
 			envelopes.forEach((envelope) => {
 				const mailbox = this.mailboxes[envelope.mailboxId]
 				const existing = mailbox.envelopeLists[listId] || []
 				this.normalizeTags(envelope)
 				this.envelopes[envelope.databaseId] = { ...this.envelopes[envelope.databaseId] || {}, ...envelope }
 				envelope.accountId = mailbox.accountId
-				mailbox.envelopeLists[listId] = uniq(orderByDateInt(this.appendOrReplaceEnvelopeId(existing, envelope)))
+				mailbox.envelopeLists[listId] = this.appendOrReplaceEnvelopeId(existing, envelope)
+				dirtyMailboxes.add(mailbox)
 				if (!addToUnifiedMailboxes) {
 					return
 				}
@@ -2314,8 +2353,13 @@ export default function mainStoreActions() {
 					.filter((mb) => mb.specialRole && mb.specialRole === mailbox.specialRole)
 					.forEach((mailbox) => {
 						const existing = mailbox.envelopeLists[listId] || []
-						mailbox.envelopeLists[listId] = uniq(orderByDateInt(existing.concat([envelope.databaseId])))
+						mailbox.envelopeLists[listId] = existing.concat([envelope.databaseId])
+						dirtyMailboxes.add(mailbox)
 					})
+			})
+
+			dirtyMailboxes.forEach((mailbox) => {
+				mailbox.envelopeLists[listId] = uniq(orderByDateInt(mailbox.envelopeLists[listId] || []))
 			})
 		},
 		updateEnvelopeMutation({ envelope }) {
@@ -2359,6 +2403,33 @@ export default function mainStoreActions() {
 				}
 			}
 			envelope.flags[flag] = value
+			// The server drops flags the mailbox can't store, so the next sync returns the envelope even if it didn't change
+			this.markEnvelopesForRefreshMutation({ mailboxId: envelope.mailboxId, ids: [envelope.databaseId] })
+		},
+		markEnvelopesForRefreshMutation({ mailboxId, ids }) {
+			const mailbox = this.mailboxes[mailboxId]
+			if (!mailbox) {
+				return
+			}
+			mailbox.refreshIds ??= new Set()
+			ids.forEach((id) => mailbox.refreshIds.add(id))
+		},
+		unmarkEnvelopesForRefreshMutation({ mailboxId, ids }) {
+			ids.forEach((id) => this.mailboxes[mailboxId].refreshIds.delete(id))
+		},
+		setEnvelopeListSyncedAtMutation({ mailboxId, query, syncedAt }) {
+			const mailbox = this.mailboxes[mailboxId]
+			mailbox.syncedAt ??= {}
+			mailbox.syncedAt[normalizedEnvelopeListId(query)] = syncedAt
+		},
+		setThreadHasUnreadMutation({ ids, unreadThreadIds }) {
+			const unread = new Set(unreadThreadIds)
+			for (const id of ids) {
+				const envelope = this.envelopes[id]
+				if (envelope) {
+					envelope.threadHasUnread = unread.has(id)
+				}
+			}
 		},
 		addTagMutation({ tag }) {
 			this.tags[tag.id] = tag
