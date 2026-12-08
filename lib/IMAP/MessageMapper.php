@@ -390,13 +390,15 @@ class MessageMapper {
 		string $mailbox,
 		array $uids): void {
 		sort($uids, SORT_NUMERIC);
+		$ids = new Horde_Imap_Client_Ids($uids);
 		try {
-			$client->expunge(
-				$mailbox,
-				[
-					'ids' => new Horde_Imap_Client_Ids($uids),
-					'delete' => true,
-				]);
+			// With 'delete' => true Horde pipelines STORE and UID EXPUNGE, and Dovecot then
+			// left a message that arrived after SELECT flagged but not expunged
+			$client->store($mailbox, [
+				'ids' => $ids,
+				'add' => [Horde_Imap_Client::FLAG_DELETED],
+			]);
+			$client->expunge($mailbox, ['ids' => $ids]);
 		} catch (Horde_Imap_Client_Exception $e) {
 			$this->logger->debug($e->getMessage(),
 				[

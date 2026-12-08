@@ -1205,12 +1205,36 @@ final class MessageMapperTest extends TestCase {
 		$this->mapper->move($client, 'INBOX', [1, 2], 'Trash');
 	}
 
-	public function testExpungeDeletesAllMessagesInOneCommand(): void {
+	public function testExpungeFlagsTheMessagesBeforeExpungingThemWithoutPipelining(): void {
 		$client = $this->createMock(Horde_Imap_Client_Socket::class);
+		$calls = [];
+		$client->expects(self::once())
+			->method('store')
+			->willReturnCallback(static function (string $mailbox, array $options) use (&$calls): void {
+				$calls[] = ['store', $mailbox, $options['ids']->ids, $options['add']];
+			});
 		$client->expects(self::once())
 			->method('expunge')
-			->with('Trash', self::callback(static fn (array $options): bool => $options['ids']->ids === [1, 2]
-				&& $options['delete'] === true));
+			->willReturnCallback(static function (string $mailbox, array $options) use (&$calls): void {
+				$calls[] = ['expunge', $mailbox, $options['ids']->ids, $options['delete'] ?? false];
+			});
+
+		$this->mapper->expunge($client, 'Trash', [1, 2]);
+
+		$this->assertSame([
+			['store', 'Trash', [1, 2], [Horde_Imap_Client::FLAG_DELETED]],
+			['expunge', 'Trash', [1, 2], false],
+		], $calls);
+	}
+
+	public function testExpungeDoesNotExpungeWhenFlaggingFails(): void {
+		$client = $this->createMock(Horde_Imap_Client_Socket::class);
+		$client->method('store')
+			->willThrowException(new Horde_Imap_Client_Exception('NO'));
+		$client->expects(self::never())
+			->method('expunge');
+
+		$this->expectException(ServiceException::class);
 
 		$this->mapper->expunge($client, 'Trash', [1, 2]);
 	}
