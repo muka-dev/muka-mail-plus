@@ -776,6 +776,8 @@ describe('Pinia store mutations', () => {
 			expect(store.mailboxes[26].mailboxes).toEqual([27])
 			expect(store.mailboxes[27]).toBeDefined()
 		})
+	})
+
 	it('keeps the sub-mailboxes and envelope lists of an updated mailbox', () => {
 		store.$patch({
 			accountsUnmapped: {
