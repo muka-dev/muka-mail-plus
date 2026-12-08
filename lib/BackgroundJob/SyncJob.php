@@ -88,7 +88,8 @@ class SyncJob extends TimedJob {
 		} catch (DoesNotExistException $e) {
 			return;
 		}
-		if (!$account->getMailAccount()->canAuthenticateImap()) {
+		if ($account->getMailAccount()->isImap()
+			&& !$account->getMailAccount()->canAuthenticateImap()) {
 			return;
 		}
 

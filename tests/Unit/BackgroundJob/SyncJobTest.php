@@ -161,6 +161,7 @@ final class SyncJobTest extends TestCase {
 		$protocolFactory->expects(self::once())
 			->method('releaseClients')
 			->with($account);
+		$this->job->setArgument(['accountId' => 123]);
 
 		$this->job->start($this->createMock(JobList::class));
 	}
@@ -176,6 +177,7 @@ final class SyncJobTest extends TestCase {
 		$protocolFactory->expects(self::once())
 			->method('releaseClients')
 			->with($account);
+		$this->job->setArgument(['accountId' => 123]);
 
 		$this->job->start($this->createMock(JobList::class));
 	}
@@ -201,6 +203,7 @@ final class SyncJobTest extends TestCase {
 
 	public function testInactiveAccountUsesSixHourIntervalBeforeRun(): void {
 		$mailAccount = $this->createConfiguredMock(MailAccount::class, [
+			'isImap' => true,
 			'canAuthenticateImap' => true,
 		]);
 		$account = $this->createMock(Account::class);
@@ -222,5 +225,39 @@ final class SyncJobTest extends TestCase {
 		]);
 
 		self::assertSame(6 * 3600, $this->job->getInterval());
+	}
+
+	public function testActiveAccountUsesFifteenMinuteInterval(): void {
+		$this->mockHeartbeat((string)(500000 - 3600));
+
+		$this->job->setArgument(['accountId' => 123]);
+
+		self::assertSame(15 * 60, $this->job->getInterval());
+	}
+
+	public function testAccountWithoutHeartbeatUsesHourlyInterval(): void {
+		$this->mockHeartbeat('500001');
+
+		$this->job->setArgument(['accountId' => 123]);
+
+		self::assertSame(3600, $this->job->getInterval());
+	}
+
+	private function mockHeartbeat(string $heartbeat): void {
+		$mailAccount = $this->createConfiguredMock(MailAccount::class, [
+			'isImap' => true,
+			'canAuthenticateImap' => true,
+		]);
+		$account = $this->createMock(Account::class);
+		$account->method('getUserId')->willReturn('user123');
+		$account->method('getMailAccount')->willReturn($mailAccount);
+		$this->serviceMock->getParameter('accountService')
+			->method('findById')
+			->with(123)
+			->willReturn($account);
+		$this->serviceMock->getParameter('config')
+			->method('getUserValue')
+			->with('user123', Application::APP_ID, 'ui-heartbeat', 500001)
+			->willReturn($heartbeat);
 	}
 }
