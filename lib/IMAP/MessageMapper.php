@@ -27,6 +27,7 @@ use Horde_Mime_Headers_ContentTransferEncoding;
 use Horde_Mime_Part;
 use Html2Text\Html2Text;
 use OCA\Mail\Attachment;
+use OCA\Mail\Db\LocalMessage;
 use OCA\Mail\Db\Mailbox;
 use OCA\Mail\Exception\ServiceException;
 use OCA\Mail\Exception\SmimeDecryptException;
@@ -282,6 +283,10 @@ class MessageMapper {
 				'dkim-signature',
 				'list-unsubscribe',
 				'list-unsubscribe-post',
+				LocalMessage::HEADER_AI_GENERATED,
+				'from',
+				'reply-to',
+				'date',
 			],
 			['peek' => true],
 		);
