@@ -78,6 +78,8 @@ import { wait } from '../util/wait.js'
 
 const PREFETCH_SPECIAL_ROLES = ['inbox', 'drafts', 'sent', 'trash']
 const MAX_PREFETCH_MAILBOXES = 5
+const MAX_LOCKED_RETRIES = 20
+const LOCKED_RETRY_DELAY = 15 * 1000
 
 export default {
 	name: 'Mailbox',
@@ -198,6 +200,7 @@ export default {
 
 	watch: {
 		mailbox() {
+			this.lockedRetries = 0
 			this.loadEnvelopes()
 				.then(() => {
 					logger.debug(`syncing mailbox ${this.mailbox.databaseId} (${this.query}) after folder change`)
@@ -206,6 +209,7 @@ export default {
 		},
 
 		searchQuery() {
+			this.lockedRetries = 0
 			this.loadEnvelopes()
 		},
 
@@ -245,6 +249,7 @@ export default {
 	},
 
 	unmounted() {
+		this.isUnmounted = true
 		this.bus.off('loadMore', this.onScroll)
 		this.bus.off('delete', this.onDelete)
 		this.bus.off('move', this.onMove)
@@ -311,16 +316,20 @@ export default {
 			} catch (error) {
 				await matchError(error, {
 					[MailboxLockedError.getName()]: async (error) => {
-						if (this.lockedRetries >= 20) {
+						if (this.lockedRetries >= MAX_LOCKED_RETRIES) {
 							logger.error(`Mailbox ${this.mailbox.databaseId} (${this.searchQuery}) is still locked after ${this.lockedRetries} attempts, giving up`, { error })
 							this.loadingEnvelopes = false
 							return
 						}
 
 						this.lockedRetries++
-						logger.info(`Mailbox ${this.mailbox.databaseId} (${this.searchQuery}) is locked, retrying in 15s (attempt ${this.lockedRetries}/20)`, { error })
-						await wait(15 * 1000)
-						// Keep trying
+						logger.info(`Mailbox ${this.mailbox.databaseId} (${this.searchQuery}) is locked, retrying (attempt ${this.lockedRetries}/${MAX_LOCKED_RETRIES})`, { error })
+						const { databaseId } = this.mailbox
+						const { searchQuery } = this
+						await wait(LOCKED_RETRY_DELAY)
+						if (this.isUnmounted || databaseId !== this.mailbox.databaseId || searchQuery !== this.searchQuery) {
+							return
+						}
 						await this.loadEnvelopes()
 					},
 					[MailboxNotCachedError.getName()]: async (error) => {
