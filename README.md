@@ -3,7 +3,9 @@
   - SPDX-FileCopyrightText: 2013-2016 ownCloud, Inc.
   - SPDX-License-Identifier: AGPL-3.0-only
 -->
-# Nextcloud Mail
+# muka Mail Plus
+
+muka Mail Plus is an unofficial, community-driven fork of [Nextcloud Mail](https://github.com/nextcloud/mail) with a focus on performance in large installations. It is not affiliated with Nextcloud GmbH. The technical app ID stays `mail`, so it is a drop-in replacement: the database, settings and upgrade path of Nextcloud Mail are unchanged. More at [m-ko.de/muka-mail-plus](https://m-ko.de/muka-mail-plus/).
 
 ![Downloads](https://img.shields.io/github/downloads/nextcloud/mail/total.svg)
 [![REUSE status](https://api.reuse.software/badge/github.com/nextcloud/mail)](https://api.reuse.software/info/github.com/nextcloud/mail)
