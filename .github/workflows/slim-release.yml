@@ -1,0 +1,54 @@
+# SPDX-FileCopyrightText: 2026 Nextcloud GmbH and Nextcloud contributors
+# SPDX-License-Identifier: AGPL-3.0-or-later
+name: Slim release
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          tools: composer
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Build
+        run: |
+          composer install --no-dev -o --no-interaction
+          npm ci
+          npm run build
+
+      - name: Package
+        run: |
+          VERSION=$(sed -n 's|.*<version>\(.*\)</version>.*|\1|p' appinfo/info.xml | head -1)
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          mkdir -p stage/mail
+          cp -a appinfo css img js l10n lib templates resources vendor composer COPYING LICENSES CHANGELOG.md REUSE.toml stage/mail/
+          cd stage/mail
+          find . -name '*.map' -delete
+          rm -rf vendor/bin
+          find vendor -name '.git*' -prune -exec rm -rf {} +
+          find vendor -mindepth 3 -maxdepth 3 \( -name tests -o -name test -o -name Tests -o -name docs -o -name benchmarks -o -name examples \) -prune -exec rm -rf {} +
+          cd ..
+          tar czf "../mail-$VERSION-slim.tar.gz" mail
+          cd ..
+          sha256sum "mail-$VERSION-slim.tar.gz" > "mail-$VERSION-slim.tar.gz.sha256"
+
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "v$VERSION-slim" "mail-$VERSION-slim.tar.gz" "mail-$VERSION-slim.tar.gz.sha256" \
+            --title "Mail $VERSION (slim)" --prerelease \
+            --notes "Slim package: no sourcemaps, tests or .git. Extract to apps/mail, then occ app:enable mail."
