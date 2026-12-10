@@ -1,0 +1,98 @@
+# SPDX-FileCopyrightText: 2026 Nextcloud GmbH and Nextcloud contributors
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+x-nextcloud: &nextcloud
+  image: ${MAIL_STORE_IMAGE:?MAIL_STORE_IMAGE in .env setzen}
+  restart: unless-stopped
+  depends_on:
+    db:
+      condition: service_healthy
+    redis:
+      condition: service_started
+  volumes:
+    - ./data/html:/var/www/html
+  environment:
+    POSTGRES_HOST: db
+    POSTGRES_DB: nextcloud
+    POSTGRES_USER: nextcloud
+    POSTGRES_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD in .env setzen}
+    REDIS_HOST: redis
+    REDIS_HOST_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD in .env setzen}
+    NEXTCLOUD_ADMIN_USER: ${NC_ADMIN_USER:-admin}
+    NEXTCLOUD_ADMIN_PASSWORD: ${NC_ADMIN_PASSWORD:?NC_ADMIN_PASSWORD in .env setzen}
+    NEXTCLOUD_TRUSTED_DOMAINS: ${NC_DOMAIN:?NC_DOMAIN in .env setzen}
+    TRUSTED_PROXIES: 172.28.0.0/24
+    OVERWRITEHOST: ${NC_DOMAIN}
+    OVERWRITEPROTOCOL: https
+    OVERWRITECLIURL: https://${NC_DOMAIN}
+    NC_PHONE_REGION: ${NC_PHONE_REGION:-DE}
+  networks:
+    - internal
+
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    command: ["postgres", "-c", "shared_buffers=128MB", "-c", "effective_cache_size=512MB", "-c", "max_connections=40", "-c", "work_mem=8MB"]
+    environment:
+      POSTGRES_DB: nextcloud
+      POSTGRES_USER: nextcloud
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD in .env setzen}
+    volumes:
+      - ./data/db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U nextcloud -d nextcloud"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    mem_limit: 512m
+    networks:
+      - internal
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["sh", "-c", "exec redis-server --requirepass \"$$REDIS_PASSWORD\" --maxmemory 64mb --maxmemory-policy allkeys-lru --save ''"]
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD in .env setzen}
+    mem_limit: 128m
+    networks:
+      - internal
+
+  app:
+    <<: *nextcloud
+    mem_limit: 1536m
+
+  cron:
+    <<: *nextcloud
+    entrypoint: /cron.sh
+    depends_on:
+      - app
+    mem_limit: 768m
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "${HTTP_BIND:-80}:80"
+      - "${HTTPS_BIND:-443}:443"
+    environment:
+      NC_DOMAIN: ${NC_DOMAIN:?NC_DOMAIN in .env setzen}
+      CADDY_TLS: ${CADDY_TLS:-}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+    depends_on:
+      - app
+    mem_limit: 128m
+    networks:
+      - internal
+
+networks:
+  internal:
+    ipam:
+      config:
+        - subnet: 172.28.0.0/24
+
+volumes:
+  caddy_data:
