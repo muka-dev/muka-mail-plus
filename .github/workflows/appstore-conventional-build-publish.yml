@@ -10,21 +10,6 @@ name: Build and publish app release conventionally
 
 on:
   workflow_dispatch:
-    branches: stable*
-    inputs:
-      prerelease:
-        description: 'Pre-release'
-        type: boolean
-        required: true
-      prereleaseIdentifier:
-        description: 'Pre-release identifier'
-        required: true
-        default: 'rc'
-        type: choice
-        options:
-          - alpha
-          - beta
-          - rc
 
 env:
   PHP_VERSION: 8.2

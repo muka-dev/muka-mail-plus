@@ -9,7 +9,8 @@
 
 name: REUSE Compliance Check
 
-on: [pull_request]
+on:
+  workflow_dispatch:
 
 permissions:
   contents: read

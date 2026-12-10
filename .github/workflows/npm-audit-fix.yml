@@ -10,9 +10,6 @@ name: Npm audit fix and compile
 
 on:
   workflow_dispatch:
-  schedule:
-    # At 22:30 on Saturdays
-    - cron: '30 22 * * 6'
 
 permissions:
   contents: write
