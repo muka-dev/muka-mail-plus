@@ -188,6 +188,7 @@ class AccountsController extends Controller {
 	 * @param int|null $snoozeMailboxId
 	 * @param bool|null $signatureAboveQuote
 	 * @param bool|null $classificationEnabled
+	 * @param string|null $groupName Empty string removes the group
 	 *
 	 * @return JSONResponse
 	 *
@@ -212,6 +213,7 @@ class AccountsController extends Controller {
 		?bool $classificationEnabled = null,
 		?bool $imipCreate = null,
 		?bool $saveSentCopy = null,
+		?string $groupName = null,
 	): JSONResponse {
 		$effectiveUserId = $this->delegationService->resolveAccountUserId($id, $this->userId);
 		$account = $this->accountService->find($effectiveUserId, $id);
@@ -252,6 +254,10 @@ class AccountsController extends Controller {
 		}
 		if ($showSubscribedOnly !== null) {
 			$dbAccount->setShowSubscribedOnly($showSubscribedOnly);
+		}
+		if ($groupName !== null) {
+			$trimmedGroupName = trim($groupName);
+			$dbAccount->setGroupName($trimmedGroupName === '' ? null : mb_substr($trimmedGroupName, 0, 128));
 		}
 		if ($signatureAboveQuote !== null) {
 			$dbAccount->setSignatureAboveQuote($signatureAboveQuote);

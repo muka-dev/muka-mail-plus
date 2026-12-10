@@ -51,6 +51,8 @@ use OCP\AppFramework\Db\Entity;
  * @method void setProvisioningId(int|null $provisioningId)
  * @method int getOrder()
  * @method void setOrder(int $order)
+ * @method string|null getGroupName()
+ * @method void setGroupName(?string $groupName)
  * @method bool|null getShowSubscribedOnly()
  * @method void setShowSubscribedOnly(bool $showSubscribedOnly)
  * @method string|null getPersonalNamespace()
@@ -142,6 +144,7 @@ class MailAccount extends Entity {
 	protected $editorMode;
 	protected $order;
 	protected $showSubscribedOnly;
+	protected $groupName;
 	protected $personalNamespace;
 	protected $authMethod;
 	protected $oauthAccessToken;
@@ -356,6 +359,7 @@ class MailAccount extends Entity {
 			'editorMode' => $this->getEditorMode(),
 			'provisioningId' => $this->getProvisioningId(),
 			'showSubscribedOnly' => ($this->getShowSubscribedOnly() === true),
+			'groupName' => $this->getGroupName(),
 			'personalNamespace' => $this->getPersonalNamespace(),
 			'draftsMailboxId' => $this->getDraftsMailboxId(),
 			'sentMailboxId' => $this->getSentMailboxId(),

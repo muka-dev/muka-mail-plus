@@ -1092,6 +1092,7 @@ final class AccountMigrationServiceTest extends TestCase {
 			'classificationEnabled' => true,
 			'searchBody' => false,
 			'saveSentCopy' => false,
+			'groupName' => null,
 			'personalNamespace' => 'INBOX.',
 			'signature' => 'Jane',
 			'signatureAboveQuote' => true,
