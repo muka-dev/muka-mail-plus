@@ -7,6 +7,11 @@ on:
 
 permissions:
   contents: write
+  packages: write
+
+concurrency:
+  group: slim-release
+  cancel-in-progress: false
 
 jobs:
   release:
@@ -44,17 +49,44 @@ jobs:
           tar czf "../mail-$VERSION-slim.tar.gz" mail
           cd ..
           sha256sum "mail-$VERSION-slim.tar.gz" > "mail-$VERSION-slim.tar.gz.sha256"
+          mkdir -p assets
+          cp deploy/docker/docker-compose.yml deploy/docker/Caddyfile deploy/docker/README.md deploy/docker/README.en.md assets/
+          cp deploy/docker/.env.example assets/env.example
 
       - name: Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           TAG="v$VERSION-slim"
-          NOTES="Slim package: no sourcemaps, tests or .git. Extract to apps/mail, then occ app:enable mail."
+          NOTES="Slim package: no sourcemaps, tests or .git. Docker image: ghcr.io/muka-dev/muka-mail-store:$VERSION-nc34. Setup: see README.md in this release."
+          FILES="mail-$VERSION-slim.tar.gz mail-$VERSION-slim.tar.gz.sha256 assets/docker-compose.yml assets/Caddyfile assets/env.example assets/README.md assets/README.en.md"
           if gh release view "$TAG" > /dev/null 2>&1; then
-            gh release upload "$TAG" "mail-$VERSION-slim.tar.gz" "mail-$VERSION-slim.tar.gz.sha256" --clobber
+            gh release upload "$TAG" $FILES --clobber
             gh release edit "$TAG" --title "Mail $VERSION (slim)" --prerelease --notes "$NOTES"
           else
-            gh release create "$TAG" "mail-$VERSION-slim.tar.gz" "mail-$VERSION-slim.tar.gz.sha256" \
+            gh release create "$TAG" $FILES \
               --title "Mail $VERSION (slim)" --prerelease --notes "$NOTES"
           fi
+
+      - name: Docker image
+        run: |
+          cp deploy/docker/Dockerfile stage/
+          cp -a deploy/docker/hooks stage/hooks
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      - uses: docker/build-push-action@v6
+        with:
+          context: stage
+          platforms: linux/amd64,linux/arm64
+          build-args: NC_VERSION=34
+          provenance: false
+          sbom: false
+          push: true
+          tags: ghcr.io/muka-dev/muka-mail-store:${{ env.VERSION }}-nc34
