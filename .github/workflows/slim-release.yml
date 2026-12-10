@@ -49,6 +49,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "v$VERSION-slim" "mail-$VERSION-slim.tar.gz" "mail-$VERSION-slim.tar.gz.sha256" \
-            --title "Mail $VERSION (slim)" --prerelease \
-            --notes "Slim package: no sourcemaps, tests or .git. Extract to apps/mail, then occ app:enable mail."
+          TAG="v$VERSION-slim"
+          NOTES="Slim package: no sourcemaps, tests or .git. Extract to apps/mail, then occ app:enable mail."
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            gh release upload "$TAG" "mail-$VERSION-slim.tar.gz" "mail-$VERSION-slim.tar.gz.sha256" --clobber
+            gh release edit "$TAG" --title "Mail $VERSION (slim)" --prerelease --notes "$NOTES"
+          else
+            gh release create "$TAG" "mail-$VERSION-slim.tar.gz" "mail-$VERSION-slim.tar.gz.sha256" \
+              --title "Mail $VERSION (slim)" --prerelease --notes "$NOTES"
+          fi
