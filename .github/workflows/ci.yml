@@ -3,6 +3,9 @@
 name: CI
 on:
   pull_request:
+    paths-ignore:
+      - '**.md'
+      - 'doc/**'
   push:
     branches: [main]
 
