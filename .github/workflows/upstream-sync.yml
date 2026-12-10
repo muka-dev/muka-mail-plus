@@ -1,0 +1,100 @@
+name: Upstream sync
+
+on:
+  schedule:
+    - cron: '17 4 1 * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+
+concurrency:
+  group: upstream-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ${{ fromJSON(vars.RUNS_ON_UBUNTU_LATEST_LOW || '"ubuntu-latest-low"') }}
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ github.token }}
+      UPSTREAM_URL: https://github.com/nextcloud/mail.git
+    steps:
+      - name: Clone without blobs
+        run: |
+          gh repo clone "$GITHUB_REPOSITORY" . -- --filter=blob:none --no-checkout
+          git checkout --quiet "$GITHUB_REF_NAME"
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+
+      - name: Fetch upstream main without blobs
+        run: |
+          git remote add upstream "$UPSTREAM_URL"
+          git fetch --quiet --filter=blob:none --no-tags upstream main
+
+      - name: Report new upstream release tag
+        run: |
+          latest=$(git ls-remote --tags --refs "$UPSTREAM_URL" \
+            | awk -F/ '{print $3}' \
+            | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' \
+            | sort -V | tail -1)
+          [ -n "$latest" ] || exit 0
+          count=$(gh issue list --search "\"Upstream release $latest\" in:title" --state all --json number --jq 'length')
+          [ "$count" -eq 0 ] || exit 0
+          gh issue create --title "Upstream release $latest" \
+            --body "nextcloud/mail published $latest. Review the release notes and plan the fork merge."
+
+      - name: Skip when there is nothing new
+        id: check
+        run: |
+          if git merge-base --is-ancestor upstream/main HEAD; then
+            echo "new=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "new=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Skip when a sync PR is open
+        if: steps.check.outputs.new == 'true'
+        id: open
+        run: |
+          month=$(date -u +%Y-%m)
+          echo "branch=sync/upstream-$month" >> "$GITHUB_OUTPUT"
+          count=$(gh pr list --head "sync/upstream-$month" --state open --json number --jq 'length')
+          [ "$count" = "0" ] || echo "skip=true" >> "$GITHUB_OUTPUT"
+
+      - name: Merge upstream main
+        if: steps.check.outputs.new == 'true' && steps.open.outputs.skip != 'true'
+        id: merge
+        run: |
+          git switch --quiet -c "${{ steps.open.outputs.branch }}"
+          if git merge --no-ff --no-edit -m "chore(sync): merge upstream nextcloud/mail main" upstream/main; then
+            echo "conflicts=false" >> "$GITHUB_OUTPUT"
+          else
+            git diff --name-only --diff-filter=U > "$RUNNER_TEMP/conflicts.txt"
+            git merge --abort
+            echo "conflicts=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Open sync PR
+        if: steps.merge.outputs.conflicts == 'false'
+        run: |
+          git push --quiet -u origin "${{ steps.open.outputs.branch }}"
+          gh pr create --base "$GITHUB_REF_NAME" --head "${{ steps.open.outputs.branch }}" \
+            --title "chore(sync): merge upstream nextcloud/mail main" \
+            --body "Monthly merge of upstream nextcloud/mail main. Conflicts: none. Please review and merge with a merge commit."
+
+      - name: Open issue for manual merge
+        if: steps.merge.outputs.conflicts == 'true'
+        run: |
+          gh label create "needs manual merge" --color D93F0B --description "Upstream sync conflicts" --force
+          {
+            echo "The monthly upstream merge hit conflicts. Merge upstream/main by hand:"
+            echo
+            echo '```'
+            cat "$RUNNER_TEMP/conflicts.txt"
+            echo '```'
+          } > "$RUNNER_TEMP/body.md"
+          gh issue create --title "Upstream sync needs manual merge ($(date -u +%Y-%m))" \
+            --label "needs manual merge" --body-file "$RUNNER_TEMP/body.md"
