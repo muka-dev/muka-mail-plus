@@ -26,6 +26,28 @@ describe('NavigationMailbox', () => {
 		store.getSubMailboxes = vi.fn().mockReturnValue([])
 	})
 
+	/**
+	 * @param {string[]} attributes IMAP attributes of the mailbox
+	 * @param {object} options what to mount
+	 * @param {object} options.account other properties of the account
+	 * @param {object} options.mailbox other properties of the mailbox
+	 * @param {object} options.stubs components to replace
+	 * @return {object} the mounted wrapper
+	 */
+	function mountMailbox(attributes, { account = {}, mailbox = {}, stubs = {} } = {}) {
+		return shallowMount(NavigationMailbox, {
+			global: {
+				mixins: [Nextcloud],
+				mocks: { $route: { params: {} } },
+				stubs,
+			},
+			props: {
+				account: { showSubscribedOnly: false, ...account },
+				mailbox: { databaseId: 5, attributes, specialUse: [], ...mailbox },
+			},
+		})
+	}
+
 	it('shows no counter', () => {
 		const view = shallowMount(NavigationMailbox, {
 			global: {
@@ -123,26 +145,6 @@ describe('NavigationMailbox', () => {
 	})
 
 	describe('selectable and non-selectable mailboxes', () => {
-		/**
-		 * @param {string[]} attributes IMAP attributes of the mailbox
-		 * @param {object} mailbox other properties of the mailbox
-		 * @param {object} stubs components to replace
-		 * @return {object} the mounted wrapper
-		 */
-		function mountMailbox(attributes, mailbox = {}, stubs = {}) {
-			return shallowMount(NavigationMailbox, {
-				global: {
-					mixins: [Nextcloud],
-					mocks: { $route: { params: {} } },
-					stubs,
-				},
-				props: {
-					account: { showSubscribedOnly: false },
-					mailbox: { databaseId: 5, attributes, specialUse: [], ...mailbox },
-				},
-			})
-		}
-
 		beforeEach(() => {
 			getMailboxStatus.mockClear()
 		})
@@ -164,8 +166,11 @@ describe('NavigationMailbox', () => {
 		])('%s', (_, attributes, counter) => {
 			store.getSubMailboxes = vi.fn((id) => (id === 5 ? [{ databaseId: 6, unread: 2 }] : []))
 
-			const view = mountMailbox(attributes, { unread: 1 }, {
-				NcAppNavigationItem: { template: '<div><slot name="counter" /></div>' },
+			const view = mountMailbox(attributes, {
+				mailbox: { unread: 1 },
+				stubs: {
+					NcAppNavigationItem: { template: '<div><slot name="counter" /></div>' },
+				},
 			})
 
 			expect(view.findComponent(NcCounterBubble).props()).toMatchObject(counter)
@@ -174,7 +179,7 @@ describe('NavigationMailbox', () => {
 		it('shows no unread messages of a non-selectable mailbox itself', () => {
 			store.getSubMailboxes = vi.fn().mockReturnValue([])
 
-			const view = mountMailbox(['\\noselect'], { unread: 3 })
+			const view = mountMailbox(['\\noselect'], { mailbox: { unread: 3 } })
 
 			expect(view.vm.showUnreadCounter).toBe(false)
 		})
@@ -233,6 +238,23 @@ describe('NavigationMailbox', () => {
 
 			expect(getMailboxStatus).not.toHaveBeenCalled()
 		})
+	})
+
+	it('counts unread messages below non-selectable sub-folders', () => {
+		const subMailboxesById = {
+			1: [
+				{ databaseId: 2, unread: 0, attributes: ['\\nonexistent', '\\noselect'] },
+				{ databaseId: 4, unread: 1, attributes: [] },
+			],
+			2: [{ databaseId: 3, unread: 5, attributes: [] }],
+			4: [{ databaseId: 5, unread: 3, attributes: [] }],
+		}
+		store.getSubMailboxes = vi.fn((id) => subMailboxesById[id] ?? [])
+
+		const view = mountMailbox([], { mailbox: { databaseId: 1, unread: 0 } })
+
+		expect(view.vm.showUnreadCounter).toBe(true)
+		expect(view.vm.subCounter).toBe(6)
 	})
 
 	it('allows rename with no ACLs set', () => {
@@ -435,19 +457,7 @@ describe('NavigationMailbox', () => {
 		['allows adding sub-folders to a personal level without a mailbox of its own', ['\\nonexistent', '\\noselect'], false, true],
 		['disallows adding sub-folders to a shared level without a mailbox of its own', ['\\nonexistent', '\\noselect'], true, false],
 	])('%s', (_, attributes, shared, expected) => {
-		const view = shallowMount(NavigationMailbox, {
-			global: {
-				mixins: [Nextcloud],
-			},
-			props: {
-				account: {},
-				mailbox: {
-					attributes,
-					myAcls: null,
-					shared,
-				},
-			},
-		})
+		const view = mountMailbox(attributes, { mailbox: { myAcls: null, shared } })
 
 		expect(view.vm.hasSubmailboxActionAcl).toBe(expected)
 	})
@@ -505,20 +515,15 @@ describe('NavigationMailbox', () => {
 		 * @param {boolean} collapsed whether the account was collapsed before the drag
 		 * @return {object} the mounted wrapper
 		 */
-		function mountMailbox(collapsed) {
-			return shallowMount(NavigationMailbox, {
-				global: {
-					mixins: [Nextcloud],
-				},
-				props: {
-					account: { id: ACCOUNT_ID, collapsed },
-					mailbox: { accountId: ACCOUNT_ID, unread: 0 },
-				},
+		function mountInAccount(collapsed) {
+			return mountMailbox([], {
+				account: { id: ACCOUNT_ID, collapsed },
+				mailbox: { accountId: ACCOUNT_ID, unread: 0 },
 			})
 		}
 
 		it('collapses the account again when it was collapsed before the drag', () => {
-			const view = mountMailbox(true)
+			const view = mountInAccount(true)
 
 			view.vm.onDragStart({ accountId: ACCOUNT_ID })
 			view.vm.onDragEnd({ accountId: ACCOUNT_ID })
@@ -528,7 +533,7 @@ describe('NavigationMailbox', () => {
 		})
 
 		it('keeps the account expanded when it was expanded before the drag', () => {
-			const view = mountMailbox(false)
+			const view = mountInAccount(false)
 
 			view.vm.onDragStart({ accountId: ACCOUNT_ID })
 			view.vm.onDragEnd({ accountId: ACCOUNT_ID })
@@ -537,7 +542,7 @@ describe('NavigationMailbox', () => {
 		})
 
 		it('ignores drags from other accounts', () => {
-			const view = mountMailbox(true)
+			const view = mountInAccount(true)
 
 			view.vm.onDragStart({ accountId: ACCOUNT_ID + 1 })
 			view.vm.onDragEnd({ accountId: ACCOUNT_ID + 1 })
@@ -550,24 +555,18 @@ describe('NavigationMailbox', () => {
 	describe('showing only subscribed folders', () => {
 		/**
 		 * @param {object} subMailboxesById the sub-folders of each folder, by database ID
-		 * @return {object} the mounted wrapper of the folder with database ID 1
+		 * @return {object} the mounted wrapper of the unsubscribed folder with database ID 1
 		 */
-		function mountMailbox(subMailboxesById) {
+		function mountWithSubMailboxes(subMailboxesById) {
 			store.getSubMailboxes = vi.fn((id) => subMailboxesById[id] ?? [])
-			return shallowMount(NavigationMailbox, {
-				global: {
-					mixins: [Nextcloud],
-					mocks: { $route: { params: {} } },
-				},
-				props: {
-					account: { showSubscribedOnly: true },
-					mailbox: { databaseId: 1, isSubscribed: false, specialUse: [] },
-				},
+			return mountMailbox([], {
+				account: { showSubscribedOnly: true },
+				mailbox: { databaseId: 1, isSubscribed: false },
 			})
 		}
 
 		it('shows an unsubscribed folder on the path to a subscribed one', () => {
-			const view = mountMailbox({
+			const view = mountWithSubMailboxes({
 				1: [{ databaseId: 2, isSubscribed: false }],
 				2: [{ databaseId: 3, isSubscribed: true }],
 			})
@@ -576,7 +575,7 @@ describe('NavigationMailbox', () => {
 		})
 
 		it('hides an unsubscribed folder without subscribed sub-folders', () => {
-			const view = mountMailbox({
+			const view = mountWithSubMailboxes({
 				1: [{ databaseId: 2, isSubscribed: false }],
 			})
 
@@ -584,7 +583,7 @@ describe('NavigationMailbox', () => {
 		})
 
 		it('counts only unread messages of shown sub-folders', () => {
-			const view = mountMailbox({
+			const view = mountWithSubMailboxes({
 				1: [
 					{ databaseId: 2, isSubscribed: true, unread: 0, attributes: ['\\nonexistent', '\\noselect'] },
 					{ databaseId: 4, isSubscribed: false, unread: 7, attributes: [] },
@@ -605,16 +604,8 @@ describe('NavigationMailbox', () => {
 		['disallows renaming and deleting a level without a mailbox of its own', ['\\nonexistent', '\\noselect'], [], false],
 	])('%s', (_, attributes, subMailboxes, expected) => {
 		store.getSubMailboxes = vi.fn().mockReturnValue(subMailboxes)
-		const view = shallowMount(NavigationMailbox, {
-			global: {
-				mixins: [Nextcloud],
-				mocks: { $route: { params: {} } },
-			},
-			props: {
-				account: { showSubscribedOnly: false },
-				mailbox: { databaseId: 1, attributes, specialUse: [] },
-			},
-		})
+
+		const view = mountMailbox(attributes)
 
 		expect(view.vm.canRenameOrDelete).toBe(expected)
 	})
@@ -625,16 +616,7 @@ describe('NavigationMailbox', () => {
 			['is not offered for a level without a mailbox of its own', ['\\nonexistent', '\\noselect'], false, false],
 			['is offered to unsubscribe from a level without a mailbox of its own', ['\\nonexistent', '\\noselect'], true, true],
 		])('%s', (_, attributes, isSubscribed, expected) => {
-			const view = shallowMount(NavigationMailbox, {
-				global: {
-					mixins: [Nextcloud],
-					mocks: { $route: { params: {} } },
-				},
-				props: {
-					account: { showSubscribedOnly: false },
-					mailbox: { databaseId: 1, attributes, isSubscribed, specialUse: [] },
-				},
-			})
+			const view = mountMailbox(attributes, { mailbox: { isSubscribed } })
 
 			expect(view.vm.canChangeSubscription).toBe(expected)
 		})
