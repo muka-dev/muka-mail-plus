@@ -66,9 +66,11 @@
 				<div class="envelope__header__left__sender-subject-tags">
 					<div class="sender" :class="{ 'sender--expanded': expanded }">
 						<NcChip
-							:title="mailboxName(mailbox)"
+							v-if="mailbox"
+							:title="mailboxName"
+							:aria-label="mailboxName"
 							variant="tertiary"
-							noClose="true">
+							:noClose="true">
 							<MailboxIcon
 								:account="account"
 								:mailbox="mailbox" />
@@ -456,7 +458,6 @@ import useOutboxStore from '../store/outboxStore.js'
 import { mailboxHasRights } from '../util/acl.js'
 import { tagTextColor, translateTagDisplayName } from '../util/tag.js'
 import { Text, toPlain } from '../util/text.js'
-import { hiddenTags } from './tags.js'
 
 // Ternary loading state
 const Loading = Object.seal({
@@ -675,7 +676,11 @@ export default {
 		},
 
 		tags() {
-			return this.mainStore.getEnvelopeTags(this.envelope.databaseId).filter((tag) => tag.imapLabel !== '$label1' && !(tag.displayName.toLowerCase() in hiddenTags))
+			return this.mainStore.getEnvelopeExposedTags(this.envelope.databaseId)
+		},
+
+		mailboxName() {
+			return translateMailboxName(this.mailbox)
 		},
 
 		hasChangedSubject() {
@@ -1113,10 +1118,6 @@ export default {
 			await this.mainStore.clearFollowUpReminder({
 				envelope: this.envelope,
 			})
-		},
-
-		mailboxName() {
-			return translateMailboxName(this.mailbox)
 		},
 
 		async unsubscribeViaOneClick() {

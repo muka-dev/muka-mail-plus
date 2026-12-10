@@ -124,6 +124,7 @@ import {
 	priorityImportantQuery,
 	priorityOtherQuery,
 } from '../../util/priorityInbox.js'
+import { isExposedTag } from '../../util/tag.js'
 import { wait } from '../../util/wait.js'
 import {
 	FOLLOW_UP_MAILBOX_ID,
@@ -719,6 +720,20 @@ export default function mainStoreActions() {
 				}
 			}
 
+			if (forward && original.scheduling && !original.attachments?.some((attachment) => attachment.mime === 'text/calendar')) {
+				for (const part of original.scheduling) {
+					attachments.push({
+						id: part.id,
+						fileName: 'event.ics',
+						mime: 'text/calendar',
+						size: part.contents.length,
+						mailboxId: original.mailboxId,
+						uid: part.messageId,
+						type: 'message-attachment',
+					})
+				}
+			}
+
 			if (original.inlineAttachments) {
 				for (const inlineAttachment of original.inlineAttachments) {
 					attachments.push({
@@ -1010,13 +1025,9 @@ export default function mainStoreActions() {
 
 				const mailbox = this.getMailbox(mailboxId)
 
-				// Skip superfluous requests if using passwordless authentication. They will fail anyway.
-				const passwordIsUnavailable = this.getPreference('password-is-unavailable', false)
-				const isDisabled = (account) => passwordIsUnavailable && !!account.provisioningId
-
 				if (mailbox.isUnified) {
 					return Promise.all(this.getAccounts
-						.filter((account) => !account.isUnified && !isDisabled(account))
+						.filter((account) => !account.isUnified)
 						.map((account) => Promise.all(this
 							.getMailboxes(account.id)
 							.filter((mb) => mb.specialRole === mailbox.specialRole)
@@ -1028,7 +1039,7 @@ export default function mainStoreActions() {
 				} else if (mailbox.isPriorityInbox && query === undefined) {
 					return Promise.all(getPrioritySearchQueries().map((query) => {
 						return Promise.all(this.getAccounts
-							.filter((account) => !account.isUnified && !isDisabled(account))
+							.filter((account) => !account.isUnified)
 							.map((account) => Promise.all(this
 								.getMailboxes(account.id)
 								.filter((mb) => mb.specialRole === mailbox.specialRole)
@@ -1150,13 +1161,9 @@ export default function mainStoreActions() {
 			})
 		},
 		async syncInboxes() {
-			// Skip superfluous requests if using passwordless authentication. They will fail anyway.
-			const passwordIsUnavailable = this.getPreference('password-is-unavailable', false)
-			const isDisabled = (account) => passwordIsUnavailable && !!account.provisioningId
-
 			return handleHttpAuthErrors(async () => {
 				const results = await Promise.all(this.getAccounts
-					.filter((a) => !a.isUnified && !isDisabled(a))
+					.filter((a) => !a.isUnified)
 					.map((account) => {
 						return Promise.all(this.getMailboxes(account.id).map(async (mailbox) => {
 							if (mailbox.specialRole !== 'inbox') {
@@ -2644,9 +2651,6 @@ export default function mainStoreActions() {
 		setGoogleOauthUrlMutation(url) {
 			this.googleOauthUrl = url
 		},
-		setMasterPasswordEnabledMutation(value) {
-			this.masterPasswordEnabled = value
-		},
 		setMicrosoftOauthUrlMutation(url) {
 			this.microsoftOauthUrl = url
 		},
@@ -2807,6 +2811,12 @@ export default function mainStoreActions() {
 		getEnvelopeTags(id) {
 			const tags = this.envelopes[id]?.tags ?? []
 			return tags.map((tagId) => this.tags[tagId])
+		},
+		getExposedTags() {
+			return this.getTags.filter((tag) => isExposedTag(tag))
+		},
+		getEnvelopeExposedTags(id) {
+			return this.getEnvelopeTags(id).filter((tag) => isExposedTag(tag))
 		},
 		getTag(id) {
 			return this.tags[id]

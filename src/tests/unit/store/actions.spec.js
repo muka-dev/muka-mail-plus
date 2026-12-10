@@ -15,7 +15,7 @@ import * as MessageService from '../../../service/MessageService.js'
 import * as NotificationService from '../../../service/NotificationService.js'
 import * as OutboxService from '../../../service/OutboxService.js'
 import * as PreferenceService from '../../../service/PreferenceService.js'
-import { PAGE_SIZE, UNIFIED_INBOX_ID } from '../../../store/constants.js'
+import { PAGE_SIZE, PRIORITY_INBOX_ID, UNIFIED_INBOX_ID } from '../../../store/constants.js'
 import useMainStore from '../../../store/mainStore.js'
 import useOutboxStore from '../../../store/outboxStore.js'
 import { normalizedEnvelopeListId } from '../../../util/normalization.js'
@@ -1312,6 +1312,48 @@ describe('Vuex store actions', () => {
 	})
 
 	describe('inbox sync', () => {
+		it.each([
+			['unified', UNIFIED_INBOX_ID],
+			['priority', PRIORITY_INBOX_ID],
+		])('syncs a provisioned account through the %s inbox in a session without a password', async (name, mailboxId) => {
+			store.savePreferenceMutation({ key: 'password-is-unavailable', value: true })
+			const account = { id: 15, provisioningId: 1 }
+			store.addAccountMutation(account)
+			store.addMailboxMutation({
+				account,
+				mailbox: {
+					name: 'INBOX',
+					databaseId: 16,
+					specialRole: 'inbox',
+				},
+			})
+			MessageService.syncEnvelopes.mockResolvedValue({ newMessages: [], changedMessages: [], vanishedMessages: [], stats: {} })
+
+			await store.syncEnvelopes({ mailboxId })
+
+			expect(MessageService.syncEnvelopes.mock.calls.map(([accountId, id]) => [accountId, id])).toContainEqual([15, 16])
+		})
+
+		it('syncs the inbox of a provisioned account in a session without a password', async () => {
+			store.savePreferenceMutation({ key: 'password-is-unavailable', value: true })
+			const account = { id: 13, provisioningId: 1 }
+			store.addAccountMutation(account)
+			store.addMailboxMutation({
+				account,
+				mailbox: {
+					name: 'INBOX',
+					databaseId: 11,
+					specialRole: 'inbox',
+				},
+			})
+			store.fetchEnvelopes = vi.fn(async () => {})
+			store.syncEnvelopes = vi.fn(async () => {})
+
+			await store.syncInboxes()
+
+			expect(store.fetchEnvelopes).toHaveBeenCalledWith({ mailboxId: 11 })
+		})
+
 		it('fetches the inbox first', async () => {
 			const account13 = {
 				id: 13,
@@ -1866,6 +1908,37 @@ describe('Vuex store actions', () => {
 		it('returns empty array when message has no attachments', () => {
 			expect(store.prepareAttachments({})).toEqual([])
 		})
+
+		describe('with an invitation', () => {
+			const scheduling = [{ id: '1.2', messageId: 42, method: 'REQUEST', contents: 'BEGIN:VCALENDAR' }]
+
+			it('forward adds an unnamed invitation as event.ics', () => {
+				const result = store.prepareAttachments({ mailboxId: 1, attachments: [], scheduling }, true)
+
+				expect(result).toEqual([{
+					id: '1.2',
+					fileName: 'event.ics',
+					mime: 'text/calendar',
+					size: 15,
+					mailboxId: 1,
+					uid: 42,
+					type: 'message-attachment',
+				}])
+			})
+
+			it('forward does not duplicate a named invitation', () => {
+				const attachments = [{ id: '2', messageId: 42, fileName: 'event.ics', mime: 'text/calendar' }]
+
+				const result = store.prepareAttachments({ mailboxId: 1, attachments, scheduling }, true)
+
+				expect(result).toHaveLength(1)
+				expect(result[0]).toMatchObject({ id: '2', fileName: 'event.ics' })
+			})
+
+			it('reply does not add the invitation', () => {
+				expect(store.prepareAttachments({ mailboxId: 1, attachments: [], scheduling })).toEqual([])
+			})
+		})
 	})
 
 	describe('startComposerSession from a template message', () => {
@@ -1995,6 +2068,7 @@ describe('Vuex store actions', () => {
 
 			expect(store.accountsUnmapped[13].mailboxes).toEqual([27])
 			expect(store.getMailbox(27).attributes).toEqual([])
+			expect(store.getMailbox(27).mailboxes).toEqual([28])
 		})
 
 		it('removes the level when its last folder is moved out of it', async () => {
