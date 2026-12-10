@@ -20,6 +20,21 @@ final class MailAccountTest extends TestCase {
 		$this->assertFalse($account->isJmap());
 	}
 
+	public function testGroupNameIsExposedInJson(): void {
+		$account = new MailAccount();
+		$account->setGroupName('Firma');
+
+		$json = $account->toJson();
+
+		$this->assertSame('Firma', $json['groupName']);
+	}
+
+	public function testGroupNameIsNullByDefault(): void {
+		$account = new MailAccount();
+
+		$this->assertNull($account->toJson()['groupName']);
+	}
+
 	public function testIsJmap(): void {
 		$account = new MailAccount();
 

@@ -66,6 +66,15 @@
 				@update:modelValue="changeShowSubscribedOnly">
 				{{ t('mail', 'Show only subscribed folders') }}
 			</NcActionCheckbox>
+			<NcActionInput
+				v-model="groupNameInput"
+				:disabled="savingGroupName"
+				@submit.prevent.stop="changeGroupName">
+				<template #icon>
+					<IconFolderAdd :size="20" />
+				</template>
+				{{ t('mail', 'Group') }}
+			</NcActionInput>
 			<NcActionButton v-if="!editing && nameLabel" @click="openCreateMailbox">
 				<template #icon>
 					<IconFolderAdd :size="20" />
@@ -205,6 +214,8 @@ export default {
 			},
 
 			savingShowOnlySubscribed: false,
+			savingGroupName: false,
+			groupNameInput: this.account.groupName ?? '',
 			savingFolded: false,
 			quota: undefined,
 			editing: false,
@@ -391,6 +402,23 @@ export default {
 					this.savingShowOnlySubscribed = false
 					throw error
 				})
+		},
+
+		async changeGroupName() {
+			this.savingGroupName = true
+			try {
+				await this.mainStore.patchAccount({
+					account: this.account,
+					data: {
+						groupName: this.groupNameInput,
+					},
+				})
+			} catch (error) {
+				logger.error('could not update account group', { error })
+				showError(t('mail', 'Could not update the account group'))
+			} finally {
+				this.savingGroupName = false
+			}
 		},
 
 		async fetchQuota() {

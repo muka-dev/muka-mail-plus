@@ -18,15 +18,26 @@
 
 			<!-- All other mailboxes grouped by their account -->
 			<template v-for="group in menu">
+				<button
+					v-if="group.isGroupStart"
+					:key="'group-' + group.groupName"
+					type="button"
+					class="mail-navigation__group-toggle"
+					:aria-expanded="isGroupCollapsed(group.groupName) ? 'false' : 'true'"
+					@click="toggleGroup(group.groupName)">
+					<IconChevronRight v-if="isGroupCollapsed(group.groupName)" :size="20" />
+					<IconChevronDown v-else :size="20" />
+					<span>{{ group.groupName }}</span>
+				</button>
 				<NavigationAccount
-					v-if="group.account"
+					v-if="group.account && !isGroupCollapsed(group.groupName)"
 					:key="group.account.id"
 					:account="group.account"
 					:firstMailbox="group.mailboxes[0]"
 					:isFirst="isFirst(group.account)"
 					:isLast="isLast(group.account)" />
 				<div
-					v-if="group.account.isDisabled"
+					v-if="group.account.isDisabled && !isGroupCollapsed(group.groupName)"
 					:key="'disabled-' + group.account.id"
 					class="mail-navigation__error-message">
 					<IconAlertTriangle
@@ -116,6 +127,8 @@ import NcAppNavigation from '@nextcloud/vue/components/NcAppNavigation'
 import NcAppNavigationItem from '@nextcloud/vue/components/NcAppNavigationItem'
 import NcButton from '@nextcloud/vue/components/NcButton'
 import IconAlertTriangle from 'vue-material-design-icons/AlertOutline.vue'
+import IconChevronDown from 'vue-material-design-icons/ChevronDown.vue'
+import IconChevronRight from 'vue-material-design-icons/ChevronRight.vue'
 import IconSetting from 'vue-material-design-icons/CogOutline.vue'
 import AppSettingsMenu from '../components/AppSettingsMenu.vue'
 import NavigationAccount from './NavigationAccount.vue'
@@ -127,6 +140,7 @@ import { UNIFIED_ACCOUNT_ID } from '../store/constants.js'
 import useMainStore from '../store/mainStore.js'
 import useOutboxStore from '../store/outboxStore.js'
 import { connectionErrorMessage, hasServerSettings } from '../util/account.js'
+import { loadCollapsedGroups, saveCollapsedGroups, sortMenuByGroup } from '../util/accountGroups.js'
 
 const AUTHENTICATION_REASONS = ['AUTHENTICATION', 'AUTHENTICATION_WRONG_PASSWORD', 'AUTHENTICATION_DENIED']
 
@@ -134,6 +148,8 @@ export default {
 	name: 'Navigation',
 	components: {
 		NcAppNavigation,
+		IconChevronDown,
+		IconChevronRight,
 		AccountSettings: defineAsyncComponent(() => import(/* webpackChunkName: "account-settings" */ './AccountSettings.vue')),
 		AppSettingsMenu,
 		NavigationAccount,
@@ -153,6 +169,7 @@ export default {
 			showSettings: false,
 			settingsAccountId: null,
 			settingsSection: undefined,
+			collapsedGroups: loadCollapsedGroups(),
 		}
 	},
 
@@ -163,7 +180,7 @@ export default {
 		},
 
 		menu() {
-			return this.mainStore.getAccounts
+			return sortMenuByGroup(this.mainStore.getAccounts
 				.filter((account) => account.id !== UNIFIED_ACCOUNT_ID)
 				.map((account) => {
 					const mailboxes = this.mainStore.getMailboxes(account.id)
@@ -173,10 +190,11 @@ export default {
 					return {
 						id: account.id,
 						account,
+						groupName: account.groupName ?? '',
 						mailboxes,
 						isCollapsible,
 					}
-				})
+				}))
 		},
 
 		unifiedAccount() {
@@ -205,6 +223,17 @@ export default {
 	},
 
 	methods: {
+		isGroupCollapsed(groupName) {
+			return this.collapsedGroups.includes(groupName)
+		},
+
+		toggleGroup(groupName) {
+			this.collapsedGroups = this.isGroupCollapsed(groupName)
+				? this.collapsedGroups.filter((name) => name !== groupName)
+				: [...this.collapsedGroups, groupName]
+			saveCollapsedGroups(this.collapsedGroups)
+		},
+
 		/**
 		 * @param {object} account the account the error belongs to
 		 * @return {string}
@@ -284,6 +313,26 @@ export default {
 .mail-navigation {
 	&__new-message-button {
 		padding: calc(var(--default-grid-baseline, 4px) * 2);
+	}
+	&__group-toggle {
+		display: flex;
+		align-items: center;
+		gap: calc(var(--default-grid-baseline, 4px) * 2);
+		width: calc(100% - var(--default-grid-baseline, 4px) * 4);
+		margin: var(--default-grid-baseline, 4px) calc(var(--default-grid-baseline, 4px) * 2);
+		padding: var(--default-grid-baseline, 4px) calc(var(--default-grid-baseline, 4px) * 2);
+		border: 0;
+		border-radius: var(--border-radius-large, 8px);
+		background: transparent;
+		color: var(--color-main-text);
+		font-weight: bold;
+		text-align: start;
+		cursor: pointer;
+
+		&:hover,
+		&:focus-visible {
+			background-color: var(--color-background-hover);
+		}
 	}
 	&__error-message {
 		display: flex;
