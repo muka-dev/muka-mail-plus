@@ -89,6 +89,38 @@ Wiederherstellung: Container stoppen, `data/html/config` und `data/html/data` au
 `docker compose exec -T db pg_restore -U nextcloud -d nextcloud --clean --if-exists < db-….dump` einspielen, starten.
 (Dieser Weg ist nicht getestet, nur die Erzeugung der Sicherung.)
 
+## Hinter einem vorhandenen Proxy
+
+Wenn auf dem Server schon ein Caddy läuft, der TLS übernimmt (z. B. der Platform-Caddy im Netz `proxy`), entfällt der
+Caddy dieses Stacks. Die Instanz hängt dann nur im Netz `proxy` und wird von dort angesprochen.
+
+`docker-compose.override.yml` neben die `docker-compose.yml` legen:
+
+```yaml
+services:
+  caddy:
+    profiles: [standalone]
+  app:
+    environment:
+      TRUSTED_PROXIES: 172.21.0.0/16
+    networks:
+      internal: {}
+      proxy:
+        aliases: [mail-slim-app]
+networks:
+  proxy:
+    external: true
+```
+
+Starten wie gewohnt mit `docker compose up -d`. Der Caddy dieses Stacks startet nicht mehr, weil das Profil
+`standalone` nicht aktiv ist. `TRUSTED_PROXIES` muss das Subnetz des Netzes `proxy` enthalten, sonst zeigt Nextcloud
+die Client-IPs des Proxys an und Brute-Force-Schutz wirkt auf den Proxy statt auf Nutzer. Das Subnetz steht mit
+`docker network inspect proxy` unter `IPAM`.
+
+Der passende Block für den Platform-Caddy steht in `muka-dev/service-provider-platform`, Datei `Caddyfile`, Eintrag
+`mail.m-ko.de`: TLS, HSTS, CardDAV/CalDAV-Redirect, 512 MB Request-Limit und `reverse_proxy mail-slim-app:80`.
+`NC_DOMAIN` in `.env` muss zur Domain dieses Blocks passen.
+
 ## Ressourcen
 
 Gemessen im Leerlauf mit Mail-App: app ca. 280 MB, db ca. 50 MB, caddy ca. 15 MB, redis ca. 5 MB, cron ca. 2 MB, zusammen unter
