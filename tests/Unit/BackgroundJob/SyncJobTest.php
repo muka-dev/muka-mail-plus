@@ -213,6 +213,8 @@ final class SyncJobTest extends TestCase {
 		$logger->expects(self::never())
 			->method('error');
 
+		$this->job->setArgument(['accountId' => 123]);
+
 		$this->job->start($this->createMock(JobList::class));
 	}
 
@@ -234,6 +236,8 @@ final class SyncJobTest extends TestCase {
 		$logger->expects(self::never())
 			->method('error');
 
+		$this->job->setArgument(['accountId' => 123]);
+
 		$this->job->start($this->createMock(JobList::class));
 	}
 
@@ -249,6 +253,8 @@ final class SyncJobTest extends TestCase {
 			]);
 		$logger->expects(self::never())
 			->method('info');
+
+		$this->job->setArgument(['accountId' => 123]);
 
 		$this->job->start($this->createMock(JobList::class));
 	}
