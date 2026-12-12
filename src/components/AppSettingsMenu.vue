@@ -9,8 +9,7 @@
 			v-model:open="showSettings"
 			:name="t('mail', 'Mail settings')"
 			:showNavigation="true"
-			:additionalTrapElements="trapElements"
-			:legacy="false">
+			:additionalTrapElements="trapElements">
 			<NcAppSettingsSection id="general" :name="t('mail', 'General')">
 				<NcButton
 					v-if="canRegisterProtocolHandler === true"
@@ -454,10 +453,6 @@ export default {
 
 		allowNewMailAccounts() {
 			return this.mainStore.getPreference('allow-new-accounts', true)
-		},
-
-		mailVersion() {
-			return this.mainStore.getPreference('mailVersion', '0.0.0')
 		},
 
 		accountsWithEmail() {
