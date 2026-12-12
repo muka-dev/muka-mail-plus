@@ -1,4 +1,4 @@
-/**
+/*!
  * SPDX-FileCopyrightText: 2019 Nextcloud GmbH and Nextcloud contributors
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
@@ -699,8 +699,8 @@ export default function mainStoreActions() {
 					originalSendAt,
 				})
 
-				// Blank messages can be safely discarded (without saving a draft) until changes are made
-				if (isBlankMessage) {
+				// Blank messages and opened drafts can be safely discarded (without saving a draft) until changes are made
+				if (isBlankMessage || (type === 'imap' && data.draftId !== undefined)) {
 					this.setComposerMessageSavedMutation(true)
 				}
 			})
@@ -785,9 +785,11 @@ export default function mainStoreActions() {
 				this.stopComposerSessionMutation()
 			})
 		},
-		patchComposerData(data) {
+		patchComposerData(data, { edited = true } = {}) {
 			this.patchComposerDataMutation(data)
-			this.setComposerMessageSavedMutation(false)
+			if (edited) {
+				this.setComposerMessageSavedMutation(false)
+			}
 		},
 		async fetchEnvelope({
 			accountId,
