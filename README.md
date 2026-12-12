@@ -24,7 +24,7 @@ All open upstream pull requests were reviewed; the useful ones are merged here, 
 * **HTML, attachments and security** fixes.
 * **Usability** improvements.
 
-Planned: incremental threading, token-based sync, and account groups for large setups ([issues](https://github.com/muka-dev/nc-mail-plus/issues)). There are no speed measurements yet, so no performance numbers are promised.
+Planned: incremental threading, token-based sync, and account groups for large setups ([issues](https://github.com/muka-dev/muka-mail-plus/issues)). There are no speed measurements yet, so no performance numbers are promised.
 
 ## AI features
 
@@ -55,7 +55,7 @@ Try it on a test instance first.
 
 ## Contributing
 
-Bug reports, feature wishes and questions: [fork issue tracker](https://github.com/muka-dev/nc-mail-plus/issues). Fixes that apply to Nextcloud Mail in general are better proposed to [upstream](https://github.com/nextcloud/mail) first. See [AGENTS.md](AGENTS.md) and [.github/CONTRIBUTING.md](.github/CONTRIBUTING.md) for conventions.
+Bug reports, feature wishes and questions: [fork issue tracker](https://github.com/muka-dev/muka-mail-plus/issues). Fixes that apply to Nextcloud Mail in general are better proposed to [upstream](https://github.com/nextcloud/mail) first. See [AGENTS.md](AGENTS.md) and [.github/CONTRIBUTING.md](.github/CONTRIBUTING.md) for conventions.
 
 ## Ethical AI Rating
 
