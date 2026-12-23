@@ -351,6 +351,7 @@ class AiIntegrationsService {
 	/**
 	 * Analyze whether a sender of an email expects a reply based on the email's body.
 	 *
+	 * @throws ClientException
 	 * @throws ServiceException
 	 */
 	public function requiresFollowUp(
