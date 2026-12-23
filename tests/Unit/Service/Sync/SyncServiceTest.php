@@ -102,6 +102,7 @@ final class SyncServiceTest extends TestCase {
 			$this->timeFactory,
 			$this->mailSearch,
 			$this->messageTagChangeMapper,
+			$this->createStub(\OCA\Mail\Service\GovernanceLabelService::class),
 		);
 	}
 
@@ -681,6 +682,7 @@ final class SyncServiceTest extends TestCase {
 			$this->timeFactory,
 			$this->mailSearch,
 			$this->messageTagChangeMapper,
+			$this->createStub(\OCA\Mail\Service\GovernanceLabelService::class),
 		);
 	}
 

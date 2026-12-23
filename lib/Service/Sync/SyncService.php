@@ -24,6 +24,7 @@ use OCA\Mail\IMAP\MailboxSync;
 use OCA\Mail\IMAP\PreviewEnhancer;
 use OCA\Mail\IMAP\Sync\Response;
 use OCA\Mail\Protocol\ProtocolFactory;
+use OCA\Mail\Service\GovernanceLabelService;
 use OCA\Mail\Service\Search\FilterStringParser;
 use OCA\Mail\Service\Search\SearchQuery;
 use OCP\AppFramework\Utility\ITimeFactory;
@@ -53,6 +54,7 @@ class SyncService {
 		private ITimeFactory $timeFactory,
 		private IMailSearch $mailSearch,
 		private MessageTagChangeMapper $messageTagChangeMapper,
+		private GovernanceLabelService $governanceLabelService,
 	) {
 	}
 
@@ -256,8 +258,11 @@ class SyncService {
 			}
 		}
 
+		$new = $this->previewEnhancer->process($account, $mailbox, $new);
+		$this->governanceLabelService->applyAssignedLabels($account->getUserId(), [...$new, ...$changed]);
+
 		return new Response(
-			$this->previewEnhancer->process($account, $mailbox, $new),
+			$new,
 			$changed,
 			array_values(array_filter($knownIds, static fn (int $id): bool => !isset($isMatching[$id]) && !isset($isNew[$id]))),
 			$mailbox->getStats(),

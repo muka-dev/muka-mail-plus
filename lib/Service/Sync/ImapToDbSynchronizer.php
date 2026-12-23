@@ -20,6 +20,7 @@ use OCA\Mail\Db\Message;
 use OCA\Mail\Db\MessageMapper as DatabaseMessageMapper;
 use OCA\Mail\Db\Tag;
 use OCA\Mail\Db\TagMapper;
+use OCA\Mail\Events\MailboxCacheClearedEvent;
 use OCA\Mail\Events\NewMessagesSynchronized;
 use OCA\Mail\Events\SynchronizationEvent;
 use OCA\Mail\Exception\ClientException;
@@ -172,9 +173,10 @@ class ImapToDbSynchronizer {
 	 */
 	private function resetCache(Account $account, Mailbox $mailbox): void {
 		$id = $account->getId() . ':' . $mailbox->getName();
-		$this->atomicRetry(function () use ($mailbox): void {
+		$this->atomicRetry(function () use ($account, $mailbox): void {
 			$this->dbMapper->deleteAll($mailbox);
 			$this->mailboxMapper->clearSyncTokens($mailbox);
+			$this->dispatcher->dispatchTyped(new MailboxCacheClearedEvent($account, $mailbox));
 		}, $this->db);
 		$this->logger->debug("All messages of $id cleared");
 		// Unlocking saves $mailbox, so it only gets the empty tokens once they are committed
@@ -583,6 +585,7 @@ class ImapToDbSynchronizer {
 	/**
 	 * Run a (rather costly) sync to delete cached messages which are not present on IMAP anymore.
 	 *
+	 * @throws CouldNotConnectException if the login fails
 	 * @throws MailboxLockedException
 	 * @throws ServiceException
 	 */
@@ -601,6 +604,12 @@ class ImapToDbSynchronizer {
 		// Need to use a client without a cache here (to disable QRESYNC entirely)
 		$client = $this->protocolFactory->imapClient($account, false);
 		try {
+			try {
+				$client->login();
+			} catch (Horde_Imap_Client_Exception $e) {
+				$mailAccount = $account->getMailAccount();
+				throw new CouldNotConnectException($e, 'IMAP', $mailAccount->getInboundHost(), $mailAccount->getInboundPort());
+			}
 			// The pooled connection may still have the mailbox selected with a stale view
 			$client->noop();
 			$knownUids = $this->dbMapper->findAllUids($mailbox);

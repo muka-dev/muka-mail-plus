@@ -23,6 +23,7 @@ use OCA\Mail\Db\MailboxMapper;
 use OCA\Mail\Db\Message;
 use OCA\Mail\Db\MessageMapper as DatabaseMessageMapper;
 use OCA\Mail\Db\TagMapper;
+use OCA\Mail\Events\MailboxCacheClearedEvent;
 use OCA\Mail\Events\NewMessagesSynchronized;
 use OCA\Mail\Events\SynchronizationEvent;
 use OCA\Mail\Exception\CouldNotConnectException;
@@ -106,7 +107,7 @@ final class ImapToDbSynchronizerTest extends TestCase {
 
 		$this->synchronizer->clearCache($account, $mailbox);
 
-		$this->assertSame(['begin', 'delete messages', 'clear tokens', 'commit'], $this->resetSteps);
+		$this->assertSame(['begin', 'delete messages', 'clear tokens', 'announce', 'commit'], $this->resetSteps);
 	}
 
 	public function testClearCacheUnlocksWithoutSavingTheTokensOfARolledBackReset(): void {
@@ -135,7 +136,7 @@ final class ImapToDbSynchronizerTest extends TestCase {
 
 		$this->synchronizer->sync($account, $client, $mailbox, $this->createStub(LoggerInterface::class));
 
-		$this->assertSame(['begin', 'delete messages', 'clear tokens', 'commit', 'save cached mailbox'], $this->resetSteps);
+		$this->assertSame(['begin', 'delete messages', 'clear tokens', 'announce', 'commit', 'save cached mailbox'], $this->resetSteps);
 	}
 
 	public function testInitialSyncReadsTheCacheClientTokenBeforeFetching(): void {
@@ -507,7 +508,9 @@ final class ImapToDbSynchronizerTest extends TestCase {
 		$this->stubRepairClient($account, [5]);
 		$this->dbMapper->method('findAllUids')->willReturn([5, 6]);
 		$this->mailboxMapper->method('lockForVanishedSync')
-			->willReturnCallback(static fn (Mailbox $mailbox) => $mailbox->setSyncVanishedLock(1000));
+			->willReturnCallback(static function (Mailbox $mailbox): void {
+				$mailbox->setSyncVanishedLock(1000);
+			});
 		$steps = [];
 		$this->recordLockSteps($steps);
 		$this->mailboxMapper->expects($this->once())->method('unlockFromVanishedSync');
@@ -517,12 +520,49 @@ final class ImapToDbSynchronizerTest extends TestCase {
 		$this->assertSame(['refresh', 'delete 5'], $steps);
 	}
 
+	public function testRepairSyncReportsAFailedLogin(): void {
+		[$account, $mailbox] = $this->createAccountAndMailbox();
+		$account->getMailAccount()->setInboundHost('imap.mail.test');
+		$account->getMailAccount()->setInboundPort(993);
+		$loginError = new Horde_Imap_Client_Exception(
+			'Error connecting to mail server.',
+			Horde_Imap_Client_Exception::SERVER_CONNECT,
+		);
+		$client = $this->createMock(Horde_Imap_Client_Socket::class);
+		$client->method('login')->willThrowException($loginError);
+		$this->protocolFactory->method('imapClient')
+			->with($account, false)
+			->willReturn($client);
+		$this->mailboxMapper->method('lockForVanishedSync')
+			->willReturnCallback(static function (Mailbox $mailbox): void {
+				$mailbox->setSyncVanishedLock(1000);
+			});
+		$this->dbMapper->expects($this->never())->method('findAllUids');
+		$this->dbMapper->expects($this->never())->method('deleteByUid');
+		$this->mailboxMapper->expects($this->once())->method('unlockFromVanishedSync');
+
+		$exception = null;
+		try {
+			$this->synchronizer->repairSync($account, $mailbox, $this->createStub(LoggerInterface::class));
+		} catch (CouldNotConnectException $e) {
+			$exception = $e;
+		}
+
+		$this->assertInstanceOf(CouldNotConnectException::class, $exception);
+		$this->assertSame('IMAP', $exception->getService());
+		$this->assertSame('imap.mail.test', $exception->getHost());
+		$this->assertSame(993, $exception->getPort());
+		$this->assertSame($loginError, $exception->getPrevious());
+	}
+
 	public function testRepairSyncStopsWhenAnotherProcessTookOverTheLock(): void {
 		[$account, $mailbox] = $this->createAccountAndMailbox();
 		$this->stubRepairClient($account, [5]);
 		$this->dbMapper->method('findAllUids')->willReturn([5, 6]);
 		$this->mailboxMapper->method('lockForVanishedSync')
-			->willReturnCallback(static fn (Mailbox $mailbox) => $mailbox->setSyncVanishedLock(1000));
+			->willReturnCallback(static function (Mailbox $mailbox): void {
+				$mailbox->setSyncVanishedLock(1000);
+			});
 		$this->mailboxMapper->method('refreshSyncLocks')
 			->willReturnCallback(static function (Mailbox $mailbox): void {
 				$mailbox->setSyncVanishedLock(null);
@@ -870,6 +910,11 @@ final class ImapToDbSynchronizerTest extends TestCase {
 		});
 		$this->mailboxMapper->method('clearSyncTokens')->willReturnCallback(function (): void {
 			$this->resetSteps[] = 'clear tokens';
+		});
+		$this->dispatcher->method('dispatchTyped')->willReturnCallback(function (object $event): void {
+			if ($event instanceof MailboxCacheClearedEvent) {
+				$this->resetSteps[] = 'announce';
+			}
 		});
 		$this->mailboxMapper->method('update')->willReturnCallback(function (Mailbox $mailbox): Mailbox {
 			$this->resetSteps[] = $mailbox->isCached() ? 'save cached mailbox' : 'save uncached mailbox';

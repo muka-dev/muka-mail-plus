@@ -531,7 +531,9 @@ final class MessagesControllerTest extends TestCase {
 				$this->aiIntegrationsService,
 				$cacheFactory,
 				$this->delegationService,
+				$this->auditLogger,
 				$this->appManager,
+				$this->governanceLabelService,
 			);
 		};
 
