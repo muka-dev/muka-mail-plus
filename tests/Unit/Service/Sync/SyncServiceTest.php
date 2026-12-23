@@ -265,6 +265,24 @@ final class SyncServiceTest extends TestCase {
 		$this->assertEquals(new Response($cached, [], [], new MailboxStats(20000, 3, null), self::NOW - SyncService::CHANGE_MARGIN), $response);
 	}
 
+	public function testPartialSyncChecksCachedDeletedMessagesForFlagChanges(): void {
+		$account = $this->createMock(Account::class);
+		$account->method('getUserId')->willReturn('user');
+		$mailbox = $this->createCachedMailbox();
+		$this->messageMapper->method('findUidsForIds')
+			->with($mailbox, [1])
+			->willReturn([10]);
+		$this->messageMapper->method('findDeletedUids')
+			->with($mailbox)
+			->willReturn([30, 10]);
+		$this->messageConnector->expects($this->once())
+			->method('syncMailbox')
+			->with($account, $mailbox, $this->isInstanceOf(\Psr\Log\LoggerInterface::class), 0, [10, 30])
+			->willReturn(new \OCA\Mail\Protocol\SyncResult());
+
+		$this->syncService->syncMailbox($account, $mailbox, 0, true, null, [1]);
+	}
+
 	/**
 	 * @dataProvider threadedProvider
 	 */
