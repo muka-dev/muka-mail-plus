@@ -12,6 +12,7 @@ namespace OCA\Mail\Controller;
 
 use Horde_Imap_Client;
 use OCA\Mail\AppInfo\Application;
+use OCA\Mail\AuditLog\AuditLogger;
 use OCA\Mail\Contracts\IMailSearch;
 use OCA\Mail\Db\MailboxMapper;
 use OCA\Mail\Exception\ClientException;
@@ -49,6 +50,7 @@ class MailboxesController extends Controller {
 		private readonly IConfig $config,
 		private readonly ITimeFactory $timeFactory,
 		private DelegationService $delegationService,
+		private AuditLogger $auditLogger,
 		private MailboxMapper $mailboxMapper,
 		private LoggerInterface $logger,
 	) {
@@ -117,7 +119,7 @@ class MailboxesController extends Controller {
 				$mailbox,
 				$name
 			);
-			$this->delegationService->logDelegatedAction($this->userId, $effectiveUserId, "$this->userId changed mailbox: $id's name to $name on behalf of $effectiveUserId");
+			$this->auditLogger->delegatedMailboxRenamed($this->userId, $effectiveUserId, $id, $name);
 		}
 		if ($subscribed !== null) {
 			$mailbox = $this->mailManager->updateSubscription(
@@ -125,15 +127,13 @@ class MailboxesController extends Controller {
 				$mailbox,
 				$subscribed
 			);
-			$subscribedVerb = $subscribed ? 'subscribed' : 'unsubscribed';
-			$this->delegationService->logDelegatedAction($this->userId, $effectiveUserId, "$this->userId $subscribedVerb to mailbox: $id on behalf of $effectiveUserId");
+			$this->auditLogger->delegatedMailboxSubscriptionUpdated($this->userId, $effectiveUserId, $id, $subscribed);
 
 		}
 		if ($syncInBackground !== null) {
 			$mailbox->setSyncInBackground($syncInBackground);
 			$this->mailboxMapper->update($mailbox);
-			$syncVerb = $syncInBackground ? 'enabled' : 'disabled';
-			$this->delegationService->logDelegatedAction($this->userId, $effectiveUserId, "$this->userId $syncVerb background sync for mailbox: $id on behalf of $effectiveUserId");
+			$this->auditLogger->delegatedMailboxSyncUpdated($this->userId, $effectiveUserId, $id, $syncInBackground);
 		}
 		return new JSONResponse($mailbox);
 	}
@@ -258,7 +258,7 @@ class MailboxesController extends Controller {
 
 		$this->mailManager->markFolderAsRead($account, $mailbox);
 
-		$this->delegationService->logDelegatedAction($this->userId, $effectiveUserId, "$this->userId marked all messages as read in mailbox: $id on behalf of $effectiveUserId");
+		$this->auditLogger->delegatedMailboxMarkedRead($this->userId, $effectiveUserId, $id);
 
 		return new JSONResponse([]);
 	}
@@ -324,8 +324,7 @@ class MailboxesController extends Controller {
 		}
 		$account = $this->accountService->find($effectiveUserId, $accountId);
 		$mailbox = $this->mailManager->createMailbox($account, $name);
-		$id = $mailbox->getId();
-		$this->delegationService->logDelegatedAction($this->userId, $effectiveUserId, "$this->userId created mailbox: $id on behalf of $effectiveUserId");
+		$this->auditLogger->delegatedMailboxCreated($this->userId, $effectiveUserId, $mailbox->getId());
 
 		return new JSONResponse($mailbox);
 	}
@@ -353,7 +352,6 @@ class MailboxesController extends Controller {
 		$account = $this->accountService->find($effectiveUserId, $mailbox->getAccountId());
 
 		$this->mailManager->deleteMailbox($account, $mailbox);
-		$this->delegationService->logDelegatedAction($this->userId, $effectiveUserId, "$this->userId deleted mailbox: $id on behalf of $effectiveUserId");
 
 		return new JSONResponse();
 	}
@@ -382,7 +380,6 @@ class MailboxesController extends Controller {
 		$account = $this->accountService->find($effectiveUserId, $mailbox->getAccountId());
 
 		$this->mailManager->clearMailbox($account, $mailbox);
-		$this->delegationService->logDelegatedAction($this->userId, $effectiveUserId, "$this->userId cleared mailbox: $id on behalf of $effectiveUserId");
 		return new JSONResponse();
 	}
 
@@ -406,7 +403,7 @@ class MailboxesController extends Controller {
 		$account = $this->accountService->find($effectiveUserId, $mailbox->getAccountId());
 
 		$this->syncService->repairSync($account, $mailbox);
-		$this->delegationService->logDelegatedAction($this->userId, $effectiveUserId, "$this->userId repaired mailbox: $id on behalf of $effectiveUserId");
+		$this->auditLogger->delegatedMailboxRepaired($this->userId, $effectiveUserId, $id);
 
 		return new JsonResponse();
 	}

@@ -12,7 +12,7 @@
 			:additionalTrapElements="trapElements">
 			<NcAppSettingsSection id="general" :name="t('mail', 'General')">
 				<NcButton
-					v-if="canRegisterProtocolHandler === true"
+					v-if="canRegisterProtocolHandler"
 					variant="secondary"
 					:aria-label="t('mail', 'Set as default mail app')"
 					wide
@@ -22,7 +22,7 @@
 				<NcNoteCard
 					v-else
 					type="warning"
-					:text="canRegisterProtocolHandler" />
+					:text="protocolHandlerUnavailableReason" />
 
 				<NcFormGroup :label="t('mail', 'Account settings')">
 					<NcFormBox>
@@ -436,14 +436,14 @@ export default {
 		]),
 
 		canRegisterProtocolHandler() {
-			if (window.navigator.registerProtocolHandler !== undefined) {
-				return true
+			return window.navigator.registerProtocolHandler !== undefined
+		},
+
+		protocolHandlerUnavailableReason() {
+			if (!window.isSecureContext) {
+				return t('mail', 'To use Nextcloud as your default mail application, your instance has to be secured with HTTPS')
 			} else {
-				if (window.location.protocol !== 'https:') {
-					return t('mail', 'To use Nextcloud as your default mail application, your instance has to be secured with HTTPS')
-				} else {
-					return t('mail', "It looks like your browser doesn't support the application registration feature.")
-				}
+				return t('mail', 'It looks like your browser does not support the application registration feature.')
 			}
 		},
 
@@ -535,7 +535,7 @@ export default {
 
 		useInternalAddresses: {
 			get() {
-				return this.mainStore.getPreference('internal-addresses', 'false') === 'true'
+				return this.mainStore.highlightExternalAddresses
 			},
 
 			set(value) {

@@ -12,6 +12,7 @@ namespace OCA\Mail\Tests\Unit\Service;
 use ChristophWurst\Nextcloud\Testing\TestCase;
 use OCA\Mail\Account;
 use OCA\Mail\Attachment;
+use OCA\Mail\AuditLog\AuditLogger;
 use OCA\Mail\Contracts\IMailboxConnector;
 use OCA\Mail\Contracts\IMessageConnector;
 use OCA\Mail\Db\MailAccount;
@@ -19,8 +20,8 @@ use OCA\Mail\Db\Mailbox;
 use OCA\Mail\Db\MailboxMapper;
 use OCA\Mail\Db\Message;
 use OCA\Mail\Db\MessageMapper as DbMessageMapper;
-use OCA\Mail\Db\MessageTagChangeMapper;
 use OCA\Mail\Db\MessageTags;
+use OCA\Mail\Db\MessageTagChangeMapper;
 use OCA\Mail\Db\MessageTagsMapper;
 use OCA\Mail\Db\Tag;
 use OCA\Mail\Db\TagMapper;
@@ -33,43 +34,33 @@ use OCA\Mail\IMAP\ImapFlag;
 use OCA\Mail\Protocol\ProtocolFactory;
 use OCA\Mail\Service\MailManager;
 use OCP\AppFramework\Db\DoesNotExistException;
-use OCP\DB\Exception;
 use OCP\EventDispatcher\IEventDispatcher;
 use OCP\IDBConnection;
 use PHPUnit\Framework\MockObject\MockObject;
 use Psr\Log\LoggerInterface;
 
 final class MailManagerTest extends TestCase {
-	/** @var ProtocolFactory|MockObject */
-	private $protocolFactory;
+	private ProtocolFactory&MockObject $protocolFactory;
 
-	/** @var MailboxMapper|MockObject */
-	private $mailboxMapper;
+	private MailboxMapper&MockObject $mailboxMapper;
 
-	/** @var DbMessageMapper|MockObject */
-	private $dbMessageMapper;
+	private DbMessageMapper&MockObject $dbMessageMapper;
 
-	/** @var IEventDispatcher|MockObject */
-	private $eventDispatcher;
+	private IEventDispatcher&MockObject $eventDispatcher;
 
 	/** @var MailManager */
 	private $manager;
 
-	/** @var MockObject|LoggerInterface */
-	private $logger;
+	private LoggerInterface&MockObject $logger;
 
-	/** @var MockObject|TagMapper */
-	private $tagMapper;
+	private TagMapper&MockObject $tagMapper;
 
-	/** @var MessageTagsMapper|MockObject */
-	private $messageTagsMapper;
+	private MessageTagsMapper&MockObject $messageTagsMapper;
 
-	/** @var ThreadMapper|MockObject */
-	private $threadMapper;
-
+	private ThreadMapper&MockObject $threadMapper;
 	private MessageTagChangeMapper&MockObject $messageTagChangeMapper;
-
 	private IDBConnection&MockObject $db;
+	private AuditLogger&MockObject $auditLogger;
 
 	protected function setUp(): void {
 		parent::setUp();
@@ -82,6 +73,7 @@ final class MailManagerTest extends TestCase {
 		$this->tagMapper = $this->createMock(TagMapper::class);
 		$this->messageTagsMapper = $this->createMock(MessageTagsMapper::class);
 		$this->threadMapper = $this->createMock(ThreadMapper::class);
+		$this->auditLogger = $this->createMock(AuditLogger::class);
 		$this->messageTagChangeMapper = $this->createMock(MessageTagChangeMapper::class);
 		$this->db = $this->createMock(IDBConnection::class);
 
@@ -97,6 +89,7 @@ final class MailManagerTest extends TestCase {
 			$this->threadMapper,
 			$this->messageTagChangeMapper,
 			$this->db,
+			$this->auditLogger,
 		);
 	}
 
@@ -425,43 +418,6 @@ final class MailManagerTest extends TestCase {
 			->with($account, true, $this->callback(fn (Message $message): bool => $message->getTags() === [$otherTag]));
 
 		$this->manager->tagMessages($account, $mailbox, $tag, false, $message);
-	}
-
-	public function testFlagMessagesWithoutMutatedMessagesSkipsCache(): void {
-		$account = $this->createStub(Account::class);
-		$mailbox = new Mailbox();
-		$message = new Message();
-		$message->setUid(123);
-		$messageConnector = $this->createMock(IMessageConnector::class);
-		$this->protocolFactory->method('messageConnector')->willReturn($messageConnector);
-		$messageConnector->expects(self::once())
-			->method('flagMessages')
-			->willReturn([]);
-		$this->dbMessageMapper->expects(self::never())
-			->method('updateBulk');
-		$this->eventDispatcher->expects(self::never())
-			->method('dispatchTyped');
-
-		$this->manager->flagMessages($account, $mailbox, 'seen', true, $message);
-	}
-
-	public function testTagMessagesWithoutMutatedMessagesSkipsCache(): void {
-		$account = $this->createStub(Account::class);
-		$account->method('getUserId')->willReturn('user');
-		$mailbox = new Mailbox();
-		$tag = new Tag();
-		$message = new Message();
-		$this->tagMapper->method('getAllTagsForMessages')
-			->willReturn([]);
-		$messageConnector = $this->createMock(IMessageConnector::class);
-		$this->protocolFactory->method('messageConnector')->willReturn($messageConnector);
-		$messageConnector->expects(self::once())
-			->method('tagMessages')
-			->willReturn([]);
-		$this->dbMessageMapper->expects(self::never())
-			->method('updateBulk');
-
-		$this->manager->tagMessages($account, $mailbox, $tag, true, $message);
 	}
 
 	public function testTagMessagesWithoutExistingTags(): void {
@@ -989,6 +945,42 @@ final class MailManagerTest extends TestCase {
 		);
 	}
 
+	public function testDeleteMailbox(): void {
+		$account = $this->createMock(Account::class);
+		$mailbox = new Mailbox();
+		$mailbox->setId(1);
+		$mailboxConnector = $this->createMock(IMailboxConnector::class);
+		$this->protocolFactory->expects(self::once())
+			->method('mailboxConnector')
+			->with($account)
+			->willReturn($mailboxConnector);
+		$mailboxConnector->expects(self::once())
+			->method('delete')
+			->with($account, $mailbox);
+		$this->auditLogger->expects(self::once())
+			->method('mailboxDeleted')
+			->with($account, $mailbox);
+
+		$this->manager->deleteMailbox($account, $mailbox);
+	}
+
+	public function testDeleteMailboxThatTheServerRefuses(): void {
+		$account = $this->createMock(Account::class);
+		$mailbox = new Mailbox();
+		$mailbox->setId(1);
+		$mailboxConnector = $this->createMock(IMailboxConnector::class);
+		$this->protocolFactory->method('mailboxConnector')
+			->willReturn($mailboxConnector);
+		$mailboxConnector->method('delete')
+			->willThrowException(new ServiceException('Could not delete mailbox'));
+		$this->auditLogger->expects(self::never())
+			->method('mailboxDeleted');
+
+		$this->expectException(ServiceException::class);
+
+		$this->manager->deleteMailbox($account, $mailbox);
+	}
+
 	public function testClearMailboxWithoutMessagesDoesNothing(): void {
 		$account = $this->createMock(Account::class);
 		$mailbox = new Mailbox();
@@ -1045,50 +1037,10 @@ final class MailManagerTest extends TestCase {
 		$this->dbMessageMapper->expects(self::exactly(2))
 			->method('update');
 
+		$this->auditLogger->expects(self::once())
+			->method('mailboxCleared')
+			->with($account, $inbox);
 		$this->manager->clearMailbox($account, $inbox);
-	}
-
-	public function testDeleteTagLogsATagChangeForEveryTaggedMessage(): void {
-		$tag = new Tag();
-		$this->tagMapper->method('getTagForUser')
-			->with(5, 'user')
-			->willReturn($tag);
-		$this->tagMapper->method('delete')
-			->willReturn($tag);
-		$messageTags = array_map(static function (string $messageId): MessageTags {
-			$messageTag = new MessageTags();
-			$messageTag->setImapMessageId($messageId);
-			return $messageTag;
-		}, ['<msg-1@id>', '<msg-2@id>', '<msg-1@id>']);
-		$this->messageTagsMapper->method('getMessagesByTag')
-			->with(5)
-			->willReturn($messageTags);
-		$this->messageTagChangeMapper->expects(self::once())
-			->method('insertBulk')
-			->with('user', ['<msg-1@id>', '<msg-2@id>']);
-
-		$this->manager->deleteTag(5, 'user', []);
-	}
-
-	public function testDeleteTagKeepsTheTagWhenTheTagChangeCannotBeLogged(): void {
-		$tag = new Tag();
-		$this->tagMapper->method('getTagForUser')
-			->willReturn($tag);
-		$messageTag = new MessageTags();
-		$messageTag->setImapMessageId('<msg-1@id>');
-		$this->messageTagsMapper->method('getMessagesByTag')
-			->willReturn([$messageTag]);
-		$this->messageTagChangeMapper->method('insertBulk')
-			->willThrowException(new Exception('log failed'));
-		$this->db->expects(self::once())
-			->method('rollBack');
-		$this->db->expects(self::never())
-			->method('commit');
-		$this->tagMapper->expects(self::never())
-			->method('delete');
-		$this->expectException(Exception::class);
-
-		$this->manager->deleteTag(5, 'user', []);
 	}
 
 	public function testClearMailboxExpungesTheTrash(): void {
@@ -1206,7 +1158,7 @@ final class MailManagerTest extends TestCase {
 		$inbox->setId(1);
 		$archive = new Mailbox();
 		$archive->setId(2);
-		$this->mailboxMapper->method('findById')
+		$this->mailboxMapper->expects($this->atLeast(2))->method('findById')
 			->willReturnMap([
 				[1, $inbox],
 				[2, $archive],

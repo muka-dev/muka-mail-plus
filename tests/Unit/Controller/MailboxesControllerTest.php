@@ -12,6 +12,7 @@ namespace OCA\Mail\Tests\Unit\Controller;
 use ChristophWurst\Nextcloud\Testing\TestCase;
 use Horde_Imap_Client_Exception;
 use OCA\Mail\Account;
+use OCA\Mail\AuditLog\AuditLogger;
 use OCA\Mail\Contracts\IMailSearch;
 use OCA\Mail\Controller\MailboxesController;
 use OCA\Mail\Db\Mailbox;
@@ -38,28 +39,25 @@ final class MailboxesControllerTest extends TestCase {
 	/** @var string */
 	private $appName = 'mail';
 
-	/** @var IRequest|MockObject */
-	private $request;
+	private IRequest&MockObject $request;
 
-	/** @var AccountService|MockObject */
-	private $accountService;
+	private AccountService&MockObject $accountService;
 
 	/** @var string */
 	private $userId = 'john';
 
-	/** @var MailManager|MockObject */
-	private $mailManager;
+	private MailManager&MockObject $mailManager;
 
 	/** @var MailboxesController */
 	private $controller;
 
-	/** @var SyncService|MockObject */
-	private $syncService;
+	private SyncService&MockObject $syncService;
 
-	private IConfig|MockObject $config;
-	private ITimeFactory|MockObject $timeFactory;
-	private DelegationService|MockObject $delegationService;
-	private MailboxMapper|MockObject $mailboxMapper;
+	private IConfig&MockObject $config;
+	private ITimeFactory&MockObject $timeFactory;
+	private DelegationService&MockObject $delegationService;
+	private AuditLogger&MockObject $auditLogger;
+	private MailboxMapper&MockObject $mailboxMapper;
 	private LoggerInterface&MockObject $logger;
 
 	public function setUp(): void {
@@ -72,6 +70,7 @@ final class MailboxesControllerTest extends TestCase {
 		$this->config = $this->createMock(IConfig::class);
 		$this->timeFactory = $this->createMock(ITimeFactory::class);
 		$this->delegationService = $this->createMock(DelegationService::class);
+		$this->auditLogger = $this->createMock(AuditLogger::class);
 		$this->delegationService->method('resolveAccountUserId')->willReturn($this->userId);
 		$this->delegationService->method('resolveMailboxUserId')->willReturn($this->userId);
 		$this->mailboxMapper = $this->createMock(MailboxMapper::class);
@@ -87,6 +86,7 @@ final class MailboxesControllerTest extends TestCase {
 			$this->config,
 			$this->timeFactory,
 			$this->delegationService,
+			$this->auditLogger,
 			$this->mailboxMapper,
 			$this->logger,
 		);
@@ -169,9 +169,9 @@ final class MailboxesControllerTest extends TestCase {
 			->method('createMailbox')
 			->with($account, 'new')
 			->willReturn($mailbox);
-		$this->delegationService->expects($this->once())
-			->method('logDelegatedAction')
-			->with($this->userId, $this->userId, "$this->userId created mailbox: {$mailbox->getId()} on behalf of $this->userId");
+		$this->auditLogger->expects($this->once())
+			->method('delegatedMailboxCreated')
+			->with($this->userId, $this->userId, $mailbox->getId());
 
 		$response = $this->controller->create($accountId, 'new');
 
@@ -197,9 +197,9 @@ final class MailboxesControllerTest extends TestCase {
 			->method('renameMailbox')
 			->with($account, $mailbox, 'renamed')
 			->willReturn($mailbox);
-		$this->delegationService->expects($this->once())
-			->method('logDelegatedAction')
-			->with($this->userId, $this->userId, "$this->userId changed mailbox: {$mailboxId}'s name to renamed on behalf of $this->userId");
+		$this->auditLogger->expects($this->once())
+			->method('delegatedMailboxRenamed')
+			->with($this->userId, $this->userId, $mailboxId, 'renamed');
 
 		$response = $this->controller->patch($mailboxId, 'renamed');
 
@@ -222,9 +222,9 @@ final class MailboxesControllerTest extends TestCase {
 			->method('updateSubscription')
 			->with($account, $mailbox, true)
 			->willReturn($mailbox);
-		$this->delegationService->expects($this->once())
-			->method('logDelegatedAction')
-			->with($this->userId, $this->userId, "$this->userId subscribed to mailbox: $mailboxId on behalf of $this->userId");
+		$this->auditLogger->expects($this->once())
+			->method('delegatedMailboxSubscriptionUpdated')
+			->with($this->userId, $this->userId, $mailboxId, true);
 
 		$this->controller->patch($mailboxId, null, true);
 	}
@@ -245,9 +245,9 @@ final class MailboxesControllerTest extends TestCase {
 			->method('updateSubscription')
 			->with($account, $mailbox, false)
 			->willReturn($mailbox);
-		$this->delegationService->expects($this->once())
-			->method('logDelegatedAction')
-			->with($this->userId, $this->userId, "$this->userId unsubscribed to mailbox: $mailboxId on behalf of $this->userId");
+		$this->auditLogger->expects($this->once())
+			->method('delegatedMailboxSubscriptionUpdated')
+			->with($this->userId, $this->userId, $mailboxId, false);
 
 		$this->controller->patch($mailboxId, null, false);
 	}
@@ -268,9 +268,9 @@ final class MailboxesControllerTest extends TestCase {
 			->method('update')
 			->with($mailbox)
 			->willReturn($mailbox);
-		$this->delegationService->expects($this->once())
-			->method('logDelegatedAction')
-			->with($this->userId, $this->userId, "$this->userId enabled background sync for mailbox: $mailboxId on behalf of $this->userId");
+		$this->auditLogger->expects($this->once())
+			->method('delegatedMailboxSyncUpdated')
+			->with($this->userId, $this->userId, $mailboxId, true);
 
 		$this->controller->patch($mailboxId, null, null, true);
 	}
@@ -290,9 +290,9 @@ final class MailboxesControllerTest extends TestCase {
 		$this->mailManager->expects($this->once())
 			->method('markFolderAsRead')
 			->with($account, $mailbox);
-		$this->delegationService->expects($this->once())
-			->method('logDelegatedAction')
-			->with($this->userId, $this->userId, "$this->userId marked all messages as read in mailbox: $mailboxId on behalf of $this->userId");
+		$this->auditLogger->expects($this->once())
+			->method('delegatedMailboxMarkedRead')
+			->with($this->userId, $this->userId, $mailboxId);
 
 		$this->controller->markAllAsRead($mailboxId);
 	}
@@ -312,9 +312,8 @@ final class MailboxesControllerTest extends TestCase {
 		$this->mailManager->expects($this->once())
 			->method('deleteMailbox')
 			->with($account, $mailbox);
-		$this->delegationService->expects($this->once())
-			->method('logDelegatedAction')
-			->with($this->userId, $this->userId, "$this->userId deleted mailbox: $mailboxId on behalf of $this->userId");
+		$this->auditLogger->expects(self::never())
+			->method(self::anything());
 
 		$this->controller->destroy($mailboxId);
 	}
@@ -334,9 +333,8 @@ final class MailboxesControllerTest extends TestCase {
 		$this->mailManager->expects($this->once())
 			->method('clearMailbox')
 			->with($account, $mailbox);
-		$this->delegationService->expects($this->once())
-			->method('logDelegatedAction')
-			->with($this->userId, $this->userId, "$this->userId cleared mailbox: $mailboxId on behalf of $this->userId");
+		$this->auditLogger->expects(self::never())
+			->method(self::anything());
 
 		$this->controller->clearMailbox($mailboxId);
 	}
@@ -356,9 +354,9 @@ final class MailboxesControllerTest extends TestCase {
 		$this->syncService->expects($this->once())
 			->method('repairSync')
 			->with($account, $mailbox);
-		$this->delegationService->expects($this->once())
-			->method('logDelegatedAction')
-			->with($this->userId, $this->userId, "$this->userId repaired mailbox: $mailboxId on behalf of $this->userId");
+		$this->auditLogger->expects($this->once())
+			->method('delegatedMailboxRepaired')
+			->with($this->userId, $this->userId, $mailboxId);
 
 		$this->controller->repair($mailboxId);
 	}

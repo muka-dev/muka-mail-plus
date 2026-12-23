@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 
-import { showError, TOAST_DEFAULT_TIMEOUT } from '@nextcloud/dialogs'
+import { showConfirmation, showError, TOAST_DEFAULT_TIMEOUT } from '@nextcloud/dialogs'
 import { t } from '@nextcloud/l10n'
 import DOMPurify from 'dompurify'
 import escapeRegExp from 'lodash/fp/escapeRegExp.js'
@@ -64,6 +64,7 @@ import { moveDraft } from '../../service/DraftService.js'
 import * as FollowUpService from '../../service/FollowUpService.js'
 import {
 	addInternalAddress,
+	fetchInternalAddresses,
 	removeInternalAddress,
 } from '../../service/InternalAddressService.js'
 import {
@@ -117,6 +118,7 @@ import {
 	updateTextBlock,
 } from '../../service/TextBlockService.js'
 import * as ThreadService from '../../service/ThreadService.js'
+import { mailboxHasRights } from '../../util/acl.js'
 import { sortAliases } from '../../util/emailAddress.js'
 import { normalizedEnvelopeListId } from '../../util/normalization.js'
 import {
@@ -474,8 +476,8 @@ export default function mainStoreActions() {
 
 				if (mailbox.isUnified) {
 					const findIndividual = findIndividualMailboxes(this.getMailboxes, mailbox.specialRole)
-					const individualMailboxes = findIndividual(this.getAccounts)
-					return Promise.all(individualMailboxes.map((mb) => this.markMailboxReadMutation({
+					const individualMailboxes = findIndividual(this.getAccounts).filter((mb) => mailboxHasRights(mb, 's'))
+					return Promise.all(individualMailboxes.map((mb) => this.markMailboxRead({
 						accountId: mb.accountId,
 						mailboxId: mb.databaseId,
 					})))
@@ -549,20 +551,15 @@ export default function mainStoreActions() {
 			// Silently close old session if already saved and show a discard modal otherwise
 			if (this.composerSessionId && !this.composerMessageIsSaved) {
 				// TODO: Nice to have: Add button to save current pending message
-				const discard = await new Promise((resolve) => OC.dialogs.confirmDestructive(
-					t('mail', 'There is already a message in progress. All unsaved changes will be lost if you continue!'),
-					t('mail', 'Discard changes'),
-					{
-						type: OC.dialogs.YES_NO_BUTTONS,
-						confirm: t('mail', 'Discard unsaved changes'),
-						confirmClasses: 'error',
-						cancel: t('mail', 'Keep editing message'),
-					},
-					(decision) => {
-						resolve(decision)
-					},
-				))
-				if (!discard) {
+				const decision = await showConfirmation({
+					name: t('mail', 'Discard changes'),
+					text: t('mail', 'There is already a message in progress. All unsaved changes will be lost if you continue!'),
+					labelConfirm: t('mail', 'Discard unsaved changes'),
+					labelReject: t('mail', 'Keep editing message'),
+					severity: 'warning',
+				}).catch(() => false)
+
+				if (!decision) {
 					this.showMessageComposer()
 					return
 				}
@@ -658,10 +655,35 @@ export default function mainStoreActions() {
 								bodyHtml: data.bodyHtml,
 								bodyPlain: data.bodyPlain,
 								forwardFrom: reply.data,
+								governanceLabelId: reply.data.governanceLabel?.id ?? null,
+								governanceLabel: reply.data.governanceLabel ?? null,
+								governanceLabelLocked: !!reply.data.governanceLabel,
 								attachments: this.prepareAttachments(original, true),
 							},
 						})
 						return
+					}
+				} else if (forwardedMessages.length > 0) {
+					// A forward carries the sensitivity label of the forwarded messages, the server rejects mixed labels
+					const labels = new Map()
+					for (const id of forwardedMessages) {
+						const label = this.getEnvelope(id)?.governanceLabel
+						if (label) {
+							labels.set(label.id, label)
+						}
+					}
+					if (labels.size > 1) {
+						showError(t('mail', 'The messages have different sensitivity labels and cannot be forwarded together.'))
+						return
+					}
+					const [label] = labels.values()
+					if (label) {
+						data = {
+							...data,
+							governanceLabelId: label.id,
+							governanceLabel: label,
+							governanceLabelLocked: true,
+						}
 					}
 				} else if (templateMessageId) {
 					const message = await this.fetchMessage(templateMessageId)
@@ -671,6 +693,11 @@ export default function mainStoreActions() {
 						message,
 						isAiGenerated: data.isAiGenerated ?? message.hasAiGeneratedHeader ?? false,
 						attachments: this.prepareAttachments(message, true),
+					}
+					if (data.draftId !== undefined && message.governanceDraftLabel) {
+						data.governanceLabelId = message.governanceDraftLabel.id
+						data.governanceLabelReason = message.governanceDraftLabel.reason
+						data.governanceLabelLocked = message.governanceDraftLabel.locked
 					}
 
 					// Fetch and transform the body into a rich text object
@@ -1505,12 +1532,24 @@ export default function mainStoreActions() {
 				}
 			})
 		},
+		async refreshInternalAddresses() {
+			const request = ++this.latestInternalAddressesRequest
+			try {
+				const addresses = await handleHttpAuthErrors(fetchInternalAddresses)
+				if (request === this.latestInternalAddressesRequest && Array.isArray(addresses)) {
+					this.setInternalAddressesMutation(addresses)
+				}
+			} catch (error) {
+				logger.warn('Could not refresh the internal addresses', { error })
+			}
+		},
 		async addInternalAddress({
 			address,
 			type,
 		}) {
 			return handleHttpAuthErrors(async () => {
 				const internalAddress = await addInternalAddress(address, type)
+				this.refreshInternalAddresses()
 				if (internalAddress === null) {
 					logger.debug('internal address is already internal')
 					return
@@ -1521,14 +1560,14 @@ export default function mainStoreActions() {
 			})
 		},
 		async removeInternalAddress({
-			id,
 			address,
 			type,
 		}) {
 			return handleHttpAuthErrors(async () => {
 				try {
 					await removeInternalAddress(address, type)
-					this.removeInternalAddressMutation({ addressId: id })
+					this.removeInternalAddressMutation({ address, type })
+					this.refreshInternalAddresses()
 					logger.debug('internal address removed')
 				} catch (error) {
 					logger.error('could not delete internal address', { error })
@@ -2445,10 +2484,13 @@ export default function mainStoreActions() {
 			this.tagList.push(tag.id)
 		},
 		addInternalAddressMutation(address) {
-			this.internalAddress[address.id] = address
+			this.internalAddress = [...this.internalAddress.filter((entry) => entry.address !== address.address || entry.type !== address.type), address]
 		},
-		removeInternalAddressMutation({ addressId }) {
-			this.internalAddress = this.internalAddress.filter((address) => address.id !== addressId)
+		setInternalAddressesMutation(addresses) {
+			this.internalAddress = addresses
+		},
+		removeInternalAddressMutation({ address, type }) {
+			this.internalAddress = this.internalAddress.filter((entry) => entry.address !== address || entry.type !== type)
 		},
 		deleteTagMutation({ tagId }) {
 			this.tagList = this.tagList.filter((id) => id !== tagId)
@@ -2831,10 +2873,10 @@ export default function mainStoreActions() {
 			return this.sieveScript[accountId]
 		},
 		getSmimeCertificate(id) {
-			return this.smimeCertificates.find((cert) => cert.id === id)
+			return this.smimeCertificates.find((cert) => cert.id === id && cert.info)
 		},
 		getSmimeCertificateByEmail(email) {
-			return this.smimeCertificates.find((cert) => cert.emailAddress === email)
+			return this.smimeCertificates.find((cert) => cert.info && cert.emailAddress === email)
 		},
 		findMailboxBySpecialRole(accountId, specialRole) {
 			return this.getMailboxes(accountId).find((mailbox) => mailbox.specialRole === specialRole)

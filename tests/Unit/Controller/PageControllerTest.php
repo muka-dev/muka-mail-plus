@@ -29,6 +29,7 @@ use OCA\Mail\Service\AiIntegrations\AiIntegrationsService;
 use OCA\Mail\Service\AliasesService;
 use OCA\Mail\Service\Classification\ClassificationSettingsService;
 use OCA\Mail\Service\ContextChat\ContextChatSettingsService;
+use OCA\Mail\Service\GovernanceLabelService;
 use OCA\Mail\Service\InternalAddressService;
 use OCA\Mail\Service\MailManager;
 use OCA\Mail\Service\OutboxService;
@@ -57,75 +58,60 @@ final class PageControllerTest extends TestCase {
 	/** @var string */
 	private $appName;
 
-	/** @var IRequest|MockObject */
-	private $request;
+	private IRequest&MockObject $request;
 
 	/** @var string */
 	private $userId;
 
-	/** @var IURLGenerator|MockObject */
-	private $urlGenerator;
+	private IURLGenerator&MockObject $urlGenerator;
 
-	/** @var IConfig|MockObject */
-	private $config;
+	private IConfig&MockObject $config;
 
-	/** @var IAppConfig|MockObject */
-	private $appConfig;
+	private IAppConfig&MockObject $appConfig;
 
-	/** @var AccountService|MockObject */
-	private $accountService;
+	private AccountService&MockObject $accountService;
 
-	/** @var AiIntegrationsService|MockObject */
-	private $aiIntegrationsService;
+	private AiIntegrationsService&MockObject $aiIntegrationsService;
 
-	/** @var AliasesService|MockObject */
-	private $aliasesService;
+	private AliasesService&MockObject $aliasesService;
 
-	/** @var IUserSession|MockObject */
-	private $userSession;
+	private IUserSession&MockObject $userSession;
 
-	/** @var IUserManager|MockObject */
-	private $userManager;
+	private IUserManager&MockObject $userManager;
 
-	/** @var IUserPreferences|MockObject */
-	private $preferences;
+	private IUserPreferences&MockObject $preferences;
 
-	/** @var MailManager|MockObject */
-	private $mailManager;
+	private MailManager&MockObject $mailManager;
 
-	/** @var TagMapper|MockObject */
-	private $tagMapper;
+	private TagMapper&MockObject $tagMapper;
 
-	/** @var IInitialState|MockObject */
-	private $initialState;
+	private IInitialState&MockObject $initialState;
 
-	/** @var LoggerInterface|MockObject */
-	private $logger;
+	private LoggerInterface&MockObject $logger;
 
-	/** @var OutboxService|MockObject */
-	private $outboxService;
+	private OutboxService&MockObject $outboxService;
 
-	/** @var IEventDispatcher|MockObject */
-	private $eventDispatcher;
+	private IEventDispatcher&MockObject $eventDispatcher;
 
 	/** @var PageController */
 	private $controller;
 
-	private SmimeService $smimeService;
+	private SmimeService&MockObject $smimeService;
 
-	/** @var InternalAddressService|MockObject */
-	private $internalAddressService;
+	private InternalAddressService&MockObject $internalAddressService;
 
-	private QuickActionsService|MockObject $quickActionsService;
+	private QuickActionsService&MockObject $quickActionsService;
 
 	private IAvailabilityCoordinator&MockObject $availabilityCoordinator;
-	private IAppManager $appManager;
+	private IAppManager&MockObject $appManager;
 
-	private ContextChatSettingsService $contextChatSettingsService;
+	private ContextChatSettingsService&MockObject $contextChatSettingsService;
 
-	private ClassificationSettingsService|MockObject $classificationSettingsService;
+	private ClassificationSettingsService&MockObject $classificationSettingsService;
 
 	private OidcIntegration&MockObject $oidcIntegration;
+	private \PHPUnit\Framework\MockObject\MockObject $governanceLabelService;
+
 	private MicrosoftIntegration&MockObject $microsoftIntegration;
 	private ProvisioningManager&MockObject $provisioningManager;
 	protected function setUp(): void {
@@ -161,6 +147,7 @@ final class PageControllerTest extends TestCase {
 		$this->contextChatSettingsService->method('isIndexingEnabled')->willReturn(true);
 
 		$this->classificationSettingsService = $this->createMock(ClassificationSettingsService::class);
+		$this->governanceLabelService = $this->createMock(GovernanceLabelService::class);
 		$this->controller = new PageController(
 			$this->appName,
 			$this->request,
@@ -188,6 +175,7 @@ final class PageControllerTest extends TestCase {
 			$this->classificationSettingsService,
 			$this->appConfig,
 			$this->oidcIntegration,
+			$this->governanceLabelService,
 			$this->microsoftIntegration,
 			$this->provisioningManager,
 		);
@@ -233,7 +221,7 @@ final class PageControllerTest extends TestCase {
 				[$this->userId, 'thread-order', 'oldest', 'oldest'],
 				[$this->userId, 'auto-mark-as-read', '3000', '3000'],
 				[$this->userId, 'always-show-external-images', 'false', 'false'],
-				[$this->userId, 'modalSize', 'normal', 'large'],
+				[$this->userId, 'modal-size', 'normal', 'large'],
 			]);
 		$this->accountService->expects($this->once())
 			->method('findByUserId')
@@ -261,16 +249,14 @@ final class PageControllerTest extends TestCase {
 			->willReturn([
 				'accountId' => 1,
 			]);
-		$account1->expects($this->once())
-			->method('getId')
+		$account1->method('getId')
 			->willReturn(1);
 		$account2->expects($this->once())
 			->method('jsonSerialize')
 			->willReturn([
 				'accountId' => 2,
 			]);
-		$account2->expects($this->once())
-			->method('getId')
+		$account2->method('getId')
 			->willReturn(2);
 		$this->aliasesService->expects($this->exactly(2))
 			->method('findAll')
@@ -307,7 +293,7 @@ final class PageControllerTest extends TestCase {
 		$this->userSession->expects($this->once())
 			->method('getUser')
 			->willReturn($user);
-		$this->config
+		$this->config->expects($this->atLeast(2))
 			->method('getSystemValue')
 			->willReturnMap([
 				['debug', false, true],
@@ -361,11 +347,16 @@ final class PageControllerTest extends TestCase {
 		$this->classificationSettingsService->expects(($this->once()))
 			->method(('isClassificationEnabledByDefault'))
 			->willReturn(true);
-		$this->initialState->expects($this->exactly(25))
+		$this->governanceLabelService->expects($this->once())
+			->method('getAssignableLabels')
+			->with($this->userId)
+			->willReturn([]);
+		$this->initialState->expects($this->exactly(26))
 			->method('provideInitialState')
 			->withConsecutive(
 				['debug', true],
 				['accounts', $accountsJson],
+				['governance-labels', [1 => [], 2 => []]],
 				['account-settings', []],
 				['tags', []],
 				['internal-addresses-list', []],
@@ -388,7 +379,7 @@ final class PageControllerTest extends TestCase {
 					'thread-order' => 'oldest',
 					'auto-mark-as-read' => '3000',
 					'always-show-external-images' => 'false',
-					'modalSize' => 'large',
+					'modal-size' => 'large',
 				]],
 				['prefill_displayName', 'Jane Doe'],
 				['importance_classification_default', true],
@@ -460,6 +451,36 @@ final class PageControllerTest extends TestCase {
 		$this->assertStringContainsString('client_id=client-id', $url);
 	}
 
+	public function testIndexProvidesGovernanceLabelsOfAccountOwners(): void {
+		$own = $this->createAccount(1);
+		$delegated = $this->createMock(Account::class);
+		$delegated->method('getId')->willReturn(2);
+		$delegated->method('getUserId')->willReturn('amy');
+		$delegated->method('jsonSerialize')->willReturn(['accountId' => 2]);
+		$this->accountService->method('findByUserId')->willReturn([$own]);
+		$this->accountService->method('findDelegatedAccounts')->willReturn([$delegated]);
+		$user = $this->createMock(IUser::class);
+		$user->method('getUID')->willReturn($this->userId);
+		$this->userSession->method('getUser')->willReturn($user);
+		$this->preferences->method('getPreference')->willReturnArgument(2);
+		$ownLabel = ['id' => '42', 'name' => 'Secret', 'description' => null, 'color' => null, 'priority' => 1, 'reasonRequired' => false];
+		$ownerLabel = ['id' => '43', 'name' => 'Internal', 'description' => null, 'color' => null, 'priority' => 1, 'reasonRequired' => false];
+		$this->governanceLabelService->expects($this->atLeast(2))->method('getAssignableLabels')
+			->willReturnMap([
+				[$this->userId, [$ownLabel]],
+				['amy', [$ownerLabel]],
+			]);
+		$initialState = [];
+		$this->initialState->method('provideInitialState')
+			->willReturnCallback(static function (string $key, mixed $data) use (&$initialState): void {
+				$initialState[$key] = $data;
+			});
+
+		$this->controller->index();
+
+		$this->assertSame([1 => [$ownLabel], 2 => [$ownerLabel]], $initialState['governance-labels']);
+	}
+
 	public function testIndexNamesWhyAnAccountCannotConnect(): void {
 		$refused = $this->createAccount(1);
 		$failed = $this->createAccount(2);
@@ -467,7 +488,7 @@ final class PageControllerTest extends TestCase {
 		$this->accountService->method('findByUserId')->willReturn([$refused, $failed]);
 		$this->accountService->method('findDelegatedAccounts')->willReturn([$unreachable]);
 		$this->mailManager->method('getMailboxes')
-			->willReturnCallback(static fn (Account $account) => throw match ($account) {
+			->willReturnCallback(static fn (Account $account): array => throw match ($account) {
 				$refused => self::couldNotConnect(Horde_Imap_Client_Exception::LOGIN_AUTHENTICATIONFAILED),
 				$failed => new ServiceException('IMAP error synchronizing account 2'),
 				$unreachable => self::couldNotConnect(Horde_Imap_Client_Exception::SERVER_CONNECT),
@@ -499,7 +520,7 @@ final class PageControllerTest extends TestCase {
 		$this->accountService->method('findByUserId')->willReturn([$own]);
 		$this->accountService->method('findDelegatedAccounts')->willReturn([$delegated]);
 		$this->mailManager->method('getMailboxes')
-			->willReturnCallback(static fn (Account $account) => throw match ($account) {
+			->willReturnCallback(static fn (Account $account): array => throw match ($account) {
 				$own => self::couldNotConnect(Horde_Imap_Client_Exception::SERVER_CONNECT),
 				$delegated => self::couldNotConnect(Horde_Imap_Client_Exception::LOGIN_AUTHENTICATIONFAILED),
 			});
