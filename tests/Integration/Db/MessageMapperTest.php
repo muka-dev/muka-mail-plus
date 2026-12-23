@@ -851,11 +851,25 @@ final class MessageMapperTest extends TestCase {
 			}
 		}
 
-		$newestFirst = $this->mapper->findNewIds($mailbox, $knownMessages, null, IMailSearch::ORDER_NEWEST_FIRST);
-		$oldestFirst = $this->mapper->findNewIds($mailbox, $knownMessages, null, IMailSearch::ORDER_OLDEST_FIRST);
+		$newestFirst = $this->mapper->findNewIds($mailbox, $knownMessages, null, IMailSearch::ORDER_NEWEST_FIRST, true);
+		$oldestFirst = $this->mapper->findNewIds($mailbox, $knownMessages, null, IMailSearch::ORDER_OLDEST_FIRST, true);
 
 		self::assertSame([$ids[1501], $ids[1200], $ids[750]], $newestFirst);
 		self::assertSame([$ids[0], $ids[750], $ids[1200]], $oldestFirst);
+	}
+
+	public function testFindNewIdsReturnsEveryNewMessageOfAThreadOnlyWhenNotThreaded(): void {
+		$mailbox = new Mailbox();
+		$mailbox->setId(1);
+		[$first, $firstReply, $secondReply] = $this->insertThreads(1, ['thread' => [true, true, true]])['thread'];
+
+		$singletonNewestFirst = $this->mapper->findNewIds($mailbox, [$first => $this->timestamp], null, IMailSearch::ORDER_NEWEST_FIRST, false);
+		$singletonOldestFirst = $this->mapper->findNewIds($mailbox, [$secondReply => $this->timestamp + 2], null, IMailSearch::ORDER_OLDEST_FIRST, false);
+		$threaded = $this->mapper->findNewIds($mailbox, [$first => $this->timestamp], null, IMailSearch::ORDER_NEWEST_FIRST, true);
+
+		self::assertSame([$secondReply, $firstReply], $singletonNewestFirst);
+		self::assertSame([$first, $firstReply], $singletonOldestFirst);
+		self::assertSame([$secondReply], $threaded);
 	}
 
 	public function testFindIdsByQuery(): void {

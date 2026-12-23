@@ -1656,27 +1656,33 @@ class MessageMapper extends QBMapper {
 	 *
 	 * @return int[]
 	 */
-	public function findNewIds(Mailbox $mailbox, array $knownMessages, ?int $lastMessageTimestamp, string $sortOrder): array {
+	public function findNewIds(Mailbox $mailbox, array $knownMessages, ?int $lastMessageTimestamp, string $sortOrder, bool $threaded): array {
 		$select = $this->db->getQueryBuilder();
-		$selfJoin = $select->expr()->andX(
-			$select->expr()->eq('m.mailbox_id', 'm2.mailbox_id', IQueryBuilder::PARAM_INT),
-			$select->expr()->eq('m.thread_root_id', 'm2.thread_root_id', IQueryBuilder::PARAM_INT),
-			$select->expr()->orX(
-				$sortOrder === IMailSearch::ORDER_NEWEST_FIRST
-					? $select->expr()->lt('m.sent_at', 'm2.sent_at', IQueryBuilder::PARAM_INT)
-					: $select->expr()->gt('m.sent_at', 'm2.sent_at', IQueryBuilder::PARAM_INT),
-				$select->expr()->andX(
-					$select->expr()->eq('m.sent_at', 'm2.sent_at', IQueryBuilder::PARAM_INT),
-					$select->expr()->lt('m.message_id', 'm2.message_id', IQueryBuilder::PARAM_STR),
-				),
-			),
-		);
+		$select
+			->select(['m.id', 'm.sent_at'])
+			->from($this->getTableName(), 'm');
 		$wheres = [$select->expr()->eq('m.mailbox_id', $select->createNamedParameter($mailbox->getId(), IQueryBuilder::PARAM_INT)),
-			$select->expr()->isNull('m2.id'),
 			$sortOrder === IMailSearch::ORDER_NEWEST_FIRST
 				? $select->expr()->gt('m.sent_at', $select->createNamedParameter(min($knownMessages), IQueryBuilder::PARAM_INT), IQueryBuilder::PARAM_INT)
 				: $select->expr()->lt('m.sent_at', $select->createNamedParameter(max($knownMessages), IQueryBuilder::PARAM_INT), IQueryBuilder::PARAM_INT),
 		];
+		if ($threaded) {
+			$selfJoin = $select->expr()->andX(
+				$select->expr()->eq('m.mailbox_id', 'm2.mailbox_id', IQueryBuilder::PARAM_INT),
+				$select->expr()->eq('m.thread_root_id', 'm2.thread_root_id', IQueryBuilder::PARAM_INT),
+				$select->expr()->orX(
+					$sortOrder === IMailSearch::ORDER_NEWEST_FIRST
+						? $select->expr()->lt('m.sent_at', 'm2.sent_at', IQueryBuilder::PARAM_INT)
+						: $select->expr()->gt('m.sent_at', 'm2.sent_at', IQueryBuilder::PARAM_INT),
+					$select->expr()->andX(
+						$select->expr()->eq('m.sent_at', 'm2.sent_at', IQueryBuilder::PARAM_INT),
+						$select->expr()->lt('m.message_id', 'm2.message_id', IQueryBuilder::PARAM_STR),
+					),
+				),
+			);
+			$select->leftJoin('m', $this->getTableName(), 'm2', $selfJoin);
+			$wheres[] = $select->expr()->isNull('m2.id');
+		}
 
 		if ($lastMessageTimestamp !== null && $sortOrder === IMailSearch::ORDER_OLDEST_FIRST) {
 			// Don't consider old "new messages" as new when their UID has already been seen before
@@ -1684,9 +1690,6 @@ class MessageMapper extends QBMapper {
 		}
 
 		$select
-			->select(['m.id', 'm.sent_at'])
-			->from($this->getTableName(), 'm')
-			->leftJoin('m', $this->getTableName(), 'm2', $selfJoin)
 			->where(...$wheres)
 			->orderBy('m.sent_at', $sortOrder === IMailSearch::ORDER_NEWEST_FIRST ? 'desc' : 'asc');
 

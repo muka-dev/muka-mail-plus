@@ -165,6 +165,7 @@ class SyncService {
 		}
 
 		$query = $filter === null ? null : $this->filterStringParser->parse($filter);
+		$query?->setThreaded($threaded);
 		return $this->getDatabaseSyncChanges(
 			$account,
 			$mailbox,
@@ -203,6 +204,7 @@ class SyncService {
 			array_map(static fn (array $message): int => $message['sentAt'], $knownMessages),
 			$lastMessageTimestamp,
 			$sortOrder,
+			$threaded,
 		);
 		$matchingIds = array_keys($knownMessages);
 		if ($query !== null) {

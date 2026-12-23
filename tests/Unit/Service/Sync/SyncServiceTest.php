@@ -265,7 +265,10 @@ final class SyncServiceTest extends TestCase {
 		$this->assertEquals(new Response($cached, [], [], new MailboxStats(20000, 3, null), self::NOW - SyncService::CHANGE_MARGIN), $response);
 	}
 
-	public function testPartialSyncReadsTheCache(): void {
+	/**
+	 * @dataProvider threadedProvider
+	 */
+	public function testPartialSyncReadsTheCache(bool $threaded): void {
 		$account = $this->createMock(Account::class);
 		$account->method('getUserId')->willReturn('user');
 		$mailbox = $this->createCachedMailbox();
@@ -277,7 +280,7 @@ final class SyncServiceTest extends TestCase {
 			->willReturn(self::KNOWN_MESSAGES);
 		$this->messageMapper->expects($this->once())
 			->method('findNewIds')
-			->with($mailbox, [1 => 100, 2 => 200], null, IMailSearch::ORDER_NEWEST_FIRST)
+			->with($mailbox, [1 => 100, 2 => 200], null, IMailSearch::ORDER_NEWEST_FIRST, $threaded)
 			->willReturn([3]);
 		$this->messageMapper->expects($this->once())
 			->method('findByMailboxAndIds')
@@ -290,10 +293,11 @@ final class SyncServiceTest extends TestCase {
 			0,
 			true,
 			null,
-			[1, 2]
+			[1, 2],
+			threaded: $threaded,
 		);
 
-		$this->assertEquals(new Response([], [], [], new MailboxStats(20000, 3, null), self::NOW - SyncService::CHANGE_MARGIN), $response);
+		$this->assertEquals(new Response([], [], [], new MailboxStats(20000, 3, null), self::NOW - SyncService::CHANGE_MARGIN, $threaded ? [] : null), $response);
 	}
 
 	public function testPartialSyncWithAMarkerOnlyLoadsChangedAndRefreshedMessages(): void {
@@ -423,7 +427,7 @@ final class SyncServiceTest extends TestCase {
 	/**
 	 * @dataProvider threadedProvider
 	 */
-	public function testPartialSyncWithAFilterOnlyMatchesUnreadThreadsWhenThreaded(bool $threaded): void {
+	public function testPartialSyncWithAFilterFollowsTheView(bool $threaded): void {
 		$account = $this->createMock(Account::class);
 		$account->method('getUserId')->willReturn('user');
 		$mailbox = $this->createCachedMailbox();
@@ -432,10 +436,11 @@ final class SyncServiceTest extends TestCase {
 		$this->messageMapper->method('findSyncStateByIds')->willReturn(self::KNOWN_MESSAGES);
 		$this->messageMapper->method('findNewIds')->willReturn([3]);
 		$this->messageMapper->method('findByMailboxAndIds')->willReturn([]);
-		$this->filterStringParser->method('parse')->willReturn(new SearchQuery());
+		$query = new SearchQuery();
+		$this->filterStringParser->method('parse')->willReturn($query);
 		$this->messageMapper->expects($this->exactly(2))
 			->method('findIdsByQuery')
-			->with($mailbox, $this->anything(), $this->anything(), null, null, $this->anything(), $threaded)
+			->with($mailbox, $query, $this->anything(), null, null, $this->anything(), $threaded)
 			->willReturn([]);
 		$this->messageMapper->expects($threaded ? $this->once() : $this->never())
 			->method('findIdsInUnreadThreads')
@@ -443,6 +448,8 @@ final class SyncServiceTest extends TestCase {
 			->willReturn([]);
 
 		$this->syncService->syncMailbox($account, $mailbox, 0, true, null, [1, 2], IMailSearch::ORDER_NEWEST_FIRST, 'is:unread', $threaded);
+
+		self::assertSame($threaded, $query->getThreaded());
 	}
 
 	public function testPartialSyncFlagsThreadsWithUnreadMessages(): void {
