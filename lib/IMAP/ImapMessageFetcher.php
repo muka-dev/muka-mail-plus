@@ -19,7 +19,6 @@ use Horde_Imap_Client_Ids;
 use Horde_ListHeaders;
 use Horde_Mail_Rfc822_Identification;
 use Horde_Mime_Exception;
-use Horde_Mime_Headers;
 use Horde_Mime_Part;
 use OCA\Mail\AddressList;
 use OCA\Mail\Db\LocalMessage;
@@ -562,18 +561,10 @@ class ImapMessageFetcher {
 	}
 
 	private function parseHeaders(Horde_Imap_Client_Data_Fetch $fetch): void {
-		// Prefer the targeted HEADER.FIELDS fetch used by the sync path (BODY.PEEK[HEADER.FIELDS (...)]).
-		// Fall back to the full header text when loadBody=true re-fetches with headerText().
-		$parsedHeaders = $fetch->getHeaders('syncFields', Horde_Imap_Client_Data_Fetch::HEADER_PARSE);
-		if ($parsedHeaders === null) {
-			/** @var resource $headersStream */
-			$headersStream = $fetch->getHeaderText('0', Horde_Imap_Client_Data_Fetch::HEADER_STREAM);
-			if ($headersStream === null) {
-				return;
-			}
-			$parsedHeaders = Horde_Mime_Headers::parseHeaders($headersStream);
-			fclose($headersStream);
-		}
+		// Horde returns an empty header object, never null, for fields that were not fetched
+		$parsedHeaders = $fetch->getHeaders('syncFields') === ''
+			? $fetch->getHeaderText('0', Horde_Imap_Client_Data_Fetch::HEADER_PARSE)
+			: $fetch->getHeaders('syncFields', Horde_Imap_Client_Data_Fetch::HEADER_PARSE);
 
 		$references = $parsedHeaders->getHeader('references');
 		if ($references !== null) {
