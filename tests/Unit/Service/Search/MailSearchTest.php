@@ -29,23 +29,18 @@ use PHPUnit\Framework\MockObject\MockObject;
 final class MailSearchTest extends TestCase {
 	private const NOW = 1_000_000;
 
-	/** @var FilterStringParser|MockObject */
-	private $filterStringParser;
+	private FilterStringParser&MockObject $filterStringParser;
 
 	/** @var MailSearch */
 	private $search;
 
-	/** @var MailManager|MockObject */
-	private $mailManager;
+	private MailManager&MockObject $mailManager;
 
-	/** @var PreviewEnhancer|MockObject */
-	private $previewEnhancer;
+	private PreviewEnhancer&MockObject $previewEnhancer;
 
-	/** @var MessageMapper|MockObject */
-	private $messageMapper;
+	private MessageMapper&MockObject $messageMapper;
 
-	/** @var ITimeFactory|MockObject */
-	private $timeFactory;
+	private ITimeFactory&MockObject $timeFactory;
 
 	protected function setUp(): void {
 		parent::setUp();
@@ -61,7 +56,8 @@ final class MailSearchTest extends TestCase {
 			$this->mailManager,
 			$this->messageMapper,
 			$this->previewEnhancer,
-			$this->timeFactory
+			$this->timeFactory,
+			$this->createStub(\OCA\Mail\Service\GovernanceLabelService::class),
 		);
 	}
 

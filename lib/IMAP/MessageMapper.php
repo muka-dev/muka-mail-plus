@@ -285,6 +285,7 @@ class MessageMapper {
 				'list-unsubscribe',
 				'list-unsubscribe-post',
 				LocalMessage::HEADER_AI_GENERATED,
+				GovernanceLabelService::DRAFT_HEADER,
 				'from',
 				'reply-to',
 				'date',

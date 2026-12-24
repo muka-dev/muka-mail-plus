@@ -49,8 +49,7 @@ final class MessageMapperTest extends TestCase {
 	/** @var IDBConnection */
 	private $db;
 
-	/** @var ITimeFactory */
-	private $time;
+	private ITimeFactory&MockObject $time;
 
 	private int $timestamp = 1234567890;
 
@@ -167,6 +166,57 @@ final class MessageMapperTest extends TestCase {
 		$mailbox->setSelectable(true);
 		$mailbox->setSpecialUse('[]');
 		return (new MailboxMapper($this->db, $this->time))->insert($mailbox);
+	}
+
+	private function insertGovernedMessage(int $uid, Mailbox $mailbox, string $ref, ?string $sender): Message {
+		$message = new Message();
+		$message->setUid($uid);
+		$message->setMessageId('<governed-' . $uid . '@example.com>');
+		$message->setMailboxId($mailbox->getId());
+		$message->setSubject('TEST');
+		$message->setSentAt($this->time->getTime());
+		$message->setGovernanceRef($ref);
+		$message->setGovernanceSender($sender);
+
+		$this->mapper->insertBulk($this->createMock(Account::class), $message);
+		return $message;
+	}
+
+	public function testFindGovernanceSendersByUserId(): void {
+		$aliceMailbox = $this->insertMailboxOfUser('message-mapper-alice');
+		$bobMailbox = $this->insertMailboxOfUser('message-mapper-bob');
+		$sentRef = str_repeat('a', 32);
+		$receivedRef = str_repeat('b', 32);
+		$this->insertGovernedMessage(1, $aliceMailbox, $sentRef, 'message-mapper-alice');
+		$this->insertGovernedMessage(2, $aliceMailbox, $sentRef, 'message-mapper-alice');
+		$this->insertGovernedMessage(3, $aliceMailbox, $receivedRef, 'message-mapper-bob');
+		$this->insertGovernedMessage(1, $bobMailbox, $receivedRef, 'message-mapper-bob');
+		$this->insertGovernedMessage(2, $bobMailbox, str_repeat('c', 32), 'message-mapper-bob');
+
+		$senders = $this->mapper->findGovernanceSendersByUserId('message-mapper-alice', [$sentRef, $receivedRef, str_repeat('c', 32)]);
+
+		self::assertEquals([
+			$sentRef => ['message-mapper-alice'],
+			$receivedRef => ['message-mapper-bob'],
+		], $senders);
+	}
+
+	public function testFindGovernanceSendersByUserIdWithoutRefs(): void {
+		$senders = $this->mapper->findGovernanceSendersByUserId('message-mapper-alice', []);
+
+		self::assertSame([], $senders);
+	}
+
+	public function testUpdatePreviewDataBulkStoresGovernanceReference(): void {
+		$mailbox = $this->insertMailboxOfUser('message-mapper-alice');
+		$message = $this->insertGovernedMessage(1, $mailbox, str_repeat('a', 32), null);
+		$message->setGovernanceSender('message-mapper-bob');
+
+		$this->mapper->updatePreviewDataBulk($message);
+
+		$stored = $this->mapper->findByUserId('message-mapper-alice', $message->getId());
+		self::assertSame(str_repeat('a', 32), $stored->getGovernanceRef());
+		self::assertSame('message-mapper-bob', $stored->getGovernanceSender());
 	}
 
 	private function insertTag(string $imapMessageId, int $tagId): void {
@@ -699,6 +749,30 @@ final class MessageMapperTest extends TestCase {
 		self::assertEquals([$matching], $result);
 	}
 
+	public function testFindMessageIdsByUidsReturnsTheStoredIdsOfTheMailbox(): void {
+		$mailbox = new Mailbox();
+		$mailbox->setId(1);
+		$this->insertMessage(10, 1);
+		$this->insertMessage(11, 1);
+		$this->insertMessage(10, 2);
+
+		$messageIds = $this->mapper->findMessageIdsByUids($mailbox, [10, 11, 12]);
+
+		ksort($messageIds);
+		$this->assertSame([
+			10 => '<abc101@123.com>',
+			11 => '<abc111@123.com>',
+		], $messageIds);
+	}
+
+	public function testFindMessageIdsByUidsWithoutUids(): void {
+		$mailbox = new Mailbox();
+		$mailbox->setId(1);
+		$this->insertMessage(10, 1);
+
+		$this->assertSame([], $this->mapper->findMessageIdsByUids($mailbox, []));
+	}
+
 	public function testResetInReplyTo() : void {
 		$account = $this->createMock(Account::class);
 		$account->method('getId')->willReturn(13);
@@ -801,11 +875,25 @@ final class MessageMapperTest extends TestCase {
 			}
 		}
 
-		$newestFirst = $this->mapper->findNewIds($mailbox, $knownMessages, null, IMailSearch::ORDER_NEWEST_FIRST);
-		$oldestFirst = $this->mapper->findNewIds($mailbox, $knownMessages, null, IMailSearch::ORDER_OLDEST_FIRST);
+		$newestFirst = $this->mapper->findNewIds($mailbox, $knownMessages, null, IMailSearch::ORDER_NEWEST_FIRST, true);
+		$oldestFirst = $this->mapper->findNewIds($mailbox, $knownMessages, null, IMailSearch::ORDER_OLDEST_FIRST, true);
 
 		self::assertSame([$ids[1501], $ids[1200], $ids[750]], $newestFirst);
 		self::assertSame([$ids[0], $ids[750], $ids[1200]], $oldestFirst);
+	}
+
+	public function testFindNewIdsReturnsEveryNewMessageOfAThreadOnlyWhenNotThreaded(): void {
+		$mailbox = new Mailbox();
+		$mailbox->setId(1);
+		[$first, $firstReply, $secondReply] = $this->insertThreads(1, ['thread' => [true, true, true]])['thread'];
+
+		$singletonNewestFirst = $this->mapper->findNewIds($mailbox, [$first => $this->timestamp], null, IMailSearch::ORDER_NEWEST_FIRST, false);
+		$singletonOldestFirst = $this->mapper->findNewIds($mailbox, [$secondReply => $this->timestamp + 2], null, IMailSearch::ORDER_OLDEST_FIRST, false);
+		$threaded = $this->mapper->findNewIds($mailbox, [$first => $this->timestamp], null, IMailSearch::ORDER_NEWEST_FIRST, true);
+
+		self::assertSame([$secondReply, $firstReply], $singletonNewestFirst);
+		self::assertSame([$first, $firstReply], $singletonOldestFirst);
+		self::assertSame([$secondReply], $threaded);
 	}
 
 	public function testFindIdsByQuery(): void {

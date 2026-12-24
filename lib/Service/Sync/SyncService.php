@@ -24,12 +24,15 @@ use OCA\Mail\IMAP\MailboxSync;
 use OCA\Mail\IMAP\PreviewEnhancer;
 use OCA\Mail\IMAP\Sync\Response;
 use OCA\Mail\Protocol\ProtocolFactory;
+use OCA\Mail\Service\GovernanceLabelService;
 use OCA\Mail\Service\Search\FilterStringParser;
 use OCA\Mail\Service\Search\SearchQuery;
 use OCP\AppFramework\Utility\ITimeFactory;
 use Psr\Log\LoggerInterface;
 use function array_filter;
 use function array_map;
+use function array_merge;
+use function array_unique;
 use function array_values;
 
 /**
@@ -53,6 +56,7 @@ class SyncService {
 		private ITimeFactory $timeFactory,
 		private IMailSearch $mailSearch,
 		private MessageTagChangeMapper $messageTagChangeMapper,
+		private GovernanceLabelService $governanceLabelService,
 	) {
 	}
 
@@ -106,7 +110,8 @@ class SyncService {
 		?int $changedSince = null,
 		array $refreshIds = [],
 	): Response {
-		if ($partialOnly && !$mailbox->isCached()) {
+		$isCached = $mailbox->isCached();
+		if ($partialOnly && !$isCached) {
 			throw MailboxNotCachedException::from($mailbox);
 		}
 		$now = $this->timeFactory->getTime();
@@ -126,11 +131,10 @@ class SyncService {
 				$mailbox,
 				$this->logger,
 				$criteria,
-				$knownIds === null ? null : $this->messageMapper->findUidsForIds($mailbox, $knownIds),
-				!$partialOnly,
+				$knownIds === null ? null : $this->uidsToCheckForChanges($mailbox, $knownIds),
 			);
 
-		if (!$partialOnly) {
+		if (!$isCached) {
 			// The initial sync fills the cache of a mailbox the client has not
 			// loaded yet; the client loads the first page from the message list
 			// right after. Returning the cache as new messages here would send
@@ -163,6 +167,7 @@ class SyncService {
 		}
 
 		$query = $filter === null ? null : $this->filterStringParser->parse($filter);
+		$query?->setThreaded($threaded);
 		return $this->getDatabaseSyncChanges(
 			$account,
 			$mailbox,
@@ -176,6 +181,20 @@ class SyncService {
 			$refreshIds,
 			$syncedAt,
 		);
+	}
+
+	/**
+	 * Cached \Deleted messages are not listed by the client, so they are checked here too.
+	 * Otherwise a message undeleted on the server would stay hidden until a background sync.
+	 *
+	 * @param int[] $knownIds
+	 * @return int[]
+	 */
+	private function uidsToCheckForChanges(Mailbox $mailbox, array $knownIds): array {
+		return array_values(array_unique(array_merge(
+			$this->messageMapper->findUidsForIds($mailbox, $knownIds),
+			$this->messageMapper->findDeletedUids($mailbox),
+		)));
 	}
 
 	/**
@@ -201,6 +220,7 @@ class SyncService {
 			array_map(static fn (array $message): int => $message['sentAt'], $knownMessages),
 			$lastMessageTimestamp,
 			$sortOrder,
+			$threaded,
 		);
 		$matchingIds = array_keys($knownMessages);
 		if ($query !== null) {
@@ -256,8 +276,11 @@ class SyncService {
 			}
 		}
 
+		$new = $this->previewEnhancer->process($account, $mailbox, $new);
+		$this->governanceLabelService->applyAssignedLabels($account->getUserId(), [...$new, ...$changed]);
+
 		return new Response(
-			$this->previewEnhancer->process($account, $mailbox, $new),
+			$new,
 			$changed,
 			array_values(array_filter($knownIds, static fn (int $id): bool => !isset($isMatching[$id]) && !isset($isNew[$id]))),
 			$mailbox->getStats(),
