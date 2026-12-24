@@ -19,6 +19,7 @@ use OCA\Mail\Cache\HordeCacheFactory;
 use OCA\Mail\Db\MailAccount;
 use OCA\Mail\Exception\LoginRateLimitedException;
 use OCA\Mail\IMAP\IMAPClientFactory;
+use OCA\Mail\IMAP\ProviderCompatibility;
 use OCA\Mail\Support\DebugLogPathFactory;
 use OCA\Mail\Tests\Integration\Framework\Caching;
 use OCP\AppFramework\Utility\ITimeFactory;
@@ -33,20 +34,18 @@ use function ltrim;
 use function random_int;
 
 final class IMAPClientFactoryTest extends TestCase {
-	/** @var ICrypto|MockObject */
-	private $crypto;
+	private ICrypto&MockObject $crypto;
 
-	/** @var IConfig|MockObject */
-	private $config;
+	private IConfig&MockObject $config;
 
 	/** @var ICacheFactory|MockObject */
 	private $cacheFactory;
 
 	/** @var IMAPClientFactory */
 	private $factory;
-	private IEventDispatcher|MockObject $eventDispatcher;
-	private ITimeFactory|MockObject $timeFactory;
-	private HordeCacheFactory|MockObject $hordeCacheFactory;
+	private IEventDispatcher&MockObject $eventDispatcher;
+	private ITimeFactory&MockObject $timeFactory;
+	private HordeCacheFactory&MockObject $hordeCacheFactory;
 
 	protected function setUp(): void {
 		parent::setUp();
@@ -66,6 +65,7 @@ final class IMAPClientFactoryTest extends TestCase {
 			$this->timeFactory,
 			$this->hordeCacheFactory,
 			new DebugLogPathFactory($this->config),
+			$this->createMock(ProviderCompatibility::class),
 		);
 	}
 

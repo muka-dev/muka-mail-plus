@@ -20,6 +20,7 @@ use OCA\Mail\Exception\MailboxLockedException;
 use OCA\Mail\Exception\MailboxNotCachedException;
 use OCA\Mail\Exception\ServiceException;
 use OCA\Mail\IMAP\PreviewEnhancer;
+use OCA\Mail\Service\GovernanceLabelService;
 use OCA\Mail\Service\MailManager;
 use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\AppFramework\Utility\ITimeFactory;
@@ -35,6 +36,7 @@ class MailSearch implements IMailSearch {
 		private MessageMapper $messageMapper,
 		private PreviewEnhancer $previewEnhancer,
 		ITimeFactory $timeFactory,
+		private GovernanceLabelService $governanceLabelService,
 	) {
 		$this->timeFactory = $timeFactory;
 	}
@@ -51,6 +53,7 @@ class MailSearch implements IMailSearch {
 		if ($processed === []) {
 			throw new DoesNotExistException('Message does not exist');
 		}
+		$this->governanceLabelService->applyAssignedLabels($account->getUserId(), $processed);
 		return $processed[0];
 	}
 
@@ -113,6 +116,7 @@ class MailSearch implements IMailSearch {
 			$userId
 		);
 		// A sync may have reset the cache while the messages and their previews were read
+		$this->governanceLabelService->applyAssignedLabels($accountUserId, $messages);
 		$this->assertCached($this->mailManager->getMailbox($accountUserId, $mailbox->getId()));
 
 		return $messages;

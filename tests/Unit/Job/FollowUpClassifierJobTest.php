@@ -17,6 +17,7 @@ use OCA\Mail\Db\Mailbox;
 use OCA\Mail\Db\Message;
 use OCA\Mail\Db\Tag;
 use OCA\Mail\Db\ThreadMapper;
+use OCA\Mail\Exception\ClientException;
 use OCA\Mail\Exception\ServiceException;
 use OCA\Mail\Protocol\ProtocolFactory;
 use OCA\Mail\Service\AccountService;
@@ -31,23 +32,17 @@ final class FollowUpClassifierJobTest extends TestCase {
 
 	private FollowUpClassifierJob $job;
 
-	/** @var ITimeFactory|MockObject */
-	private $time;
+	private ITimeFactory&MockObject $time;
 
-	/** @var LoggerInterface|MockObject */
-	private $logger;
+	private LoggerInterface&MockObject $logger;
 
-	/** @var AccountService|MockObject */
-	private $accountService;
+	private AccountService&MockObject $accountService;
 
-	/** @var MailManager|MockObject */
-	private $mailManager;
+	private MailManager&MockObject $mailManager;
 
-	/** @var AiIntegrationsService|MockObject */
-	private $aiService;
+	private AiIntegrationsService&MockObject $aiService;
 
-	/** @var ThreadMapper|MockObject */
-	private $threadMapper;
+	private ThreadMapper&MockObject $threadMapper;
 
 	protected function setUp(): void {
 		parent::setUp();
@@ -466,6 +461,30 @@ final class FollowUpClassifierJobTest extends TestCase {
 		$this->protocolFactory->expects(self::once())
 			->method('releaseClients')
 			->with($account);
+
+		$this->job->run($argument);
+	}
+
+	public function testRunMessageGoneFromServer(): void {
+		$argument = [
+			'messageId' => '<message1@foo.bar>',
+			'mailboxId' => 200,
+			'userId' => 'user',
+		];
+		$mailbox = new Mailbox();
+		$mailbox->setAccountId(100);
+		$account = new Account(new MailAccount());
+		$message = new Message();
+		$message->setMailboxId(200);
+
+		$this->aiService->method('isLlmProcessingEnabled')->willReturn(true);
+		$this->mailManager->method('getMailbox')->willReturn($mailbox);
+		$this->accountService->method('find')->willReturn($account);
+		$this->mailManager->method('getByMessageId')->willReturn([$message]);
+		$this->aiService
+			->method('requiresFollowUp')
+			->willThrowException(new ClientException('Message not found on remote server'));
+		$this->logger->expects(self::never())->method('error');
 
 		$this->job->run($argument);
 	}

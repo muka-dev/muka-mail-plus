@@ -20,8 +20,8 @@ use PHPUnit\Framework\MockObject\MockObject;
 
 final class TransformURLSchemeTest extends TestCase {
 	private TransformURLScheme $filter;
-	private IURLGenerator|MockObject $urlGenerator;
-	private ProxyHmacGenerator|MockObject $hmacGenerator;
+	private IURLGenerator&MockObject $urlGenerator;
+	private ProxyHmacGenerator&MockObject $hmacGenerator;
 
 	private array $inlineAttachments = [
 		['cid' => 'valid-cid', 'url' => '/nextcloud/index.php/apps/mail/api/messages/42/attachment/123'],

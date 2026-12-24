@@ -20,6 +20,7 @@ use OCA\Mail\Db\Message;
 use OCA\Mail\Db\MessageMapper as DatabaseMessageMapper;
 use OCA\Mail\Db\Tag;
 use OCA\Mail\Db\TagMapper;
+use OCA\Mail\Events\MailboxCacheClearedEvent;
 use OCA\Mail\Events\NewMessagesSynchronized;
 use OCA\Mail\Events\SynchronizationEvent;
 use OCA\Mail\Exception\ClientException;
@@ -48,6 +49,7 @@ use function array_chunk;
 use function array_diff;
 use function array_filter;
 use function array_map;
+use function array_values;
 use function register_shutdown_function;
 use function sort;
 use function sprintf;
@@ -172,9 +174,10 @@ class ImapToDbSynchronizer {
 	 */
 	private function resetCache(Account $account, Mailbox $mailbox): void {
 		$id = $account->getId() . ':' . $mailbox->getName();
-		$this->atomicRetry(function () use ($mailbox): void {
+		$this->atomicRetry(function () use ($account, $mailbox): void {
 			$this->dbMapper->deleteAll($mailbox);
 			$this->mailboxMapper->clearSyncTokens($mailbox);
+			$this->dispatcher->dispatchTyped(new MailboxCacheClearedEvent($account, $mailbox));
 		}, $this->db);
 		$this->logger->debug("All messages of $id cleared");
 		// Unlocking saves $mailbox, so it only gets the empty tokens once they are committed
@@ -523,6 +526,7 @@ class ImapToDbSynchronizer {
 				if ($dbMessages === []) {
 					continue;
 				}
+				$this->useStoredMessageIds($mailbox, $dbMessages);
 				$this->dbMapper->updateBulk($account, $permflagsEnabled, ...$dbMessages);
 			}
 			$perf->step('persist changed messages');
@@ -581,8 +585,34 @@ class ImapToDbSynchronizer {
 	}
 
 	/**
+	 * Give changed messages the Message-ID that is stored for their UID
+	 *
+	 * Tags are stored per Message-ID. A message without a Message-ID header
+	 * gets a new generated one each time it is fetched, so the tags of the
+	 * fetched copy must be compared with those of the stored ID.
+	 *
+	 * @param Message[] $messages
+	 */
+	private function useStoredMessageIds(Mailbox $mailbox, array $messages): void {
+		$uids = array_filter(array_map(static fn (Message $message): ?int => $message->getUid(), $messages));
+		if ($uids === []) {
+			return;
+		}
+
+		$storedIds = $this->dbMapper->findMessageIdsByUids($mailbox, array_values($uids));
+		foreach ($messages as $message) {
+			$uid = $message->getUid();
+			$storedId = $uid === null ? null : ($storedIds[$uid] ?? null);
+			if ($storedId !== null && $storedId !== $message->getMessageId()) {
+				$message->setMessageId($storedId);
+			}
+		}
+	}
+
+	/**
 	 * Run a (rather costly) sync to delete cached messages which are not present on IMAP anymore.
 	 *
+	 * @throws CouldNotConnectException if the login fails
 	 * @throws MailboxLockedException
 	 * @throws ServiceException
 	 */
@@ -601,6 +631,12 @@ class ImapToDbSynchronizer {
 		// Need to use a client without a cache here (to disable QRESYNC entirely)
 		$client = $this->protocolFactory->imapClient($account, false);
 		try {
+			try {
+				$client->login();
+			} catch (Horde_Imap_Client_Exception $e) {
+				$mailAccount = $account->getMailAccount();
+				throw new CouldNotConnectException($e, 'IMAP', $mailAccount->getInboundHost(), $mailAccount->getInboundPort());
+			}
 			// The pooled connection may still have the mailbox selected with a stale view
 			$client->noop();
 			$knownUids = $this->dbMapper->findAllUids($mailbox);

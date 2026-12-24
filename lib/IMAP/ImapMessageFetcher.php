@@ -19,7 +19,6 @@ use Horde_Imap_Client_Ids;
 use Horde_ListHeaders;
 use Horde_Mail_Rfc822_Identification;
 use Horde_Mime_Exception;
-use Horde_Mime_Headers;
 use Horde_Mime_Part;
 use OCA\Mail\AddressList;
 use OCA\Mail\Db\LocalMessage;
@@ -27,6 +26,7 @@ use OCA\Mail\Exception\ServiceException;
 use OCA\Mail\Exception\SmimeDecryptException;
 use OCA\Mail\IMAP\Charset\Converter;
 use OCA\Mail\Model\IMAPMessage;
+use OCA\Mail\Service\GovernanceLabelService;
 use OCA\Mail\Service\Html;
 use OCA\Mail\Service\PhishingDetection\PhishingDetectionService;
 use OCA\Mail\Service\SmimeService;
@@ -59,6 +59,7 @@ class ImapMessageFetcher {
 	private string $dispositionNotificationTo = '';
 	private bool $hasDkimSignature = false;
 	private bool $hasAiGeneratedHeader = false;
+	private ?string $governanceDraftHeader = null;
 	private array $phishingDetails = [];
 	private ?string $unsubscribeUrl = null;
 	private bool $isOneClickUnsubscribe = false;
@@ -284,6 +285,7 @@ class ImapMessageFetcher {
 			$signatureIsValid,
 			$this->htmlService, // TODO: drop the html service dependency
 			$this->isPgpMimeEncrypted,
+			$this->governanceDraftHeader,
 		);
 	}
 
@@ -559,18 +561,10 @@ class ImapMessageFetcher {
 	}
 
 	private function parseHeaders(Horde_Imap_Client_Data_Fetch $fetch): void {
-		// Prefer the targeted HEADER.FIELDS fetch used by the sync path (BODY.PEEK[HEADER.FIELDS (...)]).
-		// Fall back to the full header text when loadBody=true re-fetches with headerText().
-		$parsedHeaders = $fetch->getHeaders('syncFields', Horde_Imap_Client_Data_Fetch::HEADER_PARSE);
-		if ($parsedHeaders === null) {
-			/** @var resource $headersStream */
-			$headersStream = $fetch->getHeaderText('0', Horde_Imap_Client_Data_Fetch::HEADER_STREAM);
-			if ($headersStream === null) {
-				return;
-			}
-			$parsedHeaders = Horde_Mime_Headers::parseHeaders($headersStream);
-			fclose($headersStream);
-		}
+		// Horde returns an empty header object, never null, for fields that were not fetched
+		$parsedHeaders = $fetch->getHeaders('syncFields') === ''
+			? $fetch->getHeaderText('0', Horde_Imap_Client_Data_Fetch::HEADER_PARSE)
+			: $fetch->getHeaders('syncFields', Horde_Imap_Client_Data_Fetch::HEADER_PARSE);
 
 		$references = $parsedHeaders->getHeader('references');
 		if ($references !== null) {
@@ -587,6 +581,7 @@ class ImapMessageFetcher {
 
 		$aiGeneratedHeader = $parsedHeaders->getHeader(LocalMessage::HEADER_AI_GENERATED);
 		$this->hasAiGeneratedHeader = $aiGeneratedHeader !== null && trim($aiGeneratedHeader->value_single) === '1';
+		$this->governanceDraftHeader = $parsedHeaders->getHeader(GovernanceLabelService::DRAFT_HEADER)?->value_single;
 
 		if ($this->runPhishingCheck) {
 			$this->phishingDetails = $this->phishingDetectionService->checkHeadersForPhishing($this->userId, $parsedHeaders, $fetch->getFlags(), $this->hasHtmlMessage, $this->htmlMessage);

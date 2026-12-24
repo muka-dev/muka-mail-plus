@@ -198,6 +198,43 @@ class MailboxMapper extends QBMapper {
 	}
 
 	/**
+	 * Marks the context chat import of a synced mailbox as scheduled, unless it already is
+	 *
+	 * @return bool whether the mailbox was marked
+	 * @throws Exception
+	 */
+	public function markContextChatImportScheduled(int $mailboxId): bool {
+		$qb = $this->db->getQueryBuilder();
+		$qb->update($this->getTableName())
+			->set('context_chat_import_scheduled', $qb->createNamedParameter(true, IQueryBuilder::PARAM_BOOL))
+			->where($qb->expr()->eq('id', $qb->createNamedParameter($mailboxId, IQueryBuilder::PARAM_INT), IQueryBuilder::PARAM_INT))
+			->andWhere($qb->expr()->orX(
+				$qb->expr()->isNull('context_chat_import_scheduled'),
+				$qb->expr()->eq('context_chat_import_scheduled', $qb->createNamedParameter(false, IQueryBuilder::PARAM_BOOL), IQueryBuilder::PARAM_BOOL),
+			))
+			->andWhere($qb->expr()->orX(
+				$qb->expr()->andX(
+					$qb->expr()->isNotNull('sync_new_token'),
+					$qb->expr()->isNotNull('sync_changed_token'),
+					$qb->expr()->isNotNull('sync_vanished_token'),
+				),
+				$qb->expr()->isNotNull('state'),
+			));
+		return $qb->executeStatement() > 0;
+	}
+
+	/**
+	 * @throws Exception
+	 */
+	public function unmarkContextChatImportScheduled(int $mailboxId): void {
+		$qb = $this->db->getQueryBuilder();
+		$qb->update($this->getTableName())
+			->set('context_chat_import_scheduled', $qb->createNamedParameter(false, IQueryBuilder::PARAM_BOOL))
+			->where($qb->expr()->eq('id', $qb->createNamedParameter($mailboxId, IQueryBuilder::PARAM_INT), IQueryBuilder::PARAM_INT));
+		$qb->executeStatement();
+	}
+
+	/**
 	 * @throws MailboxLockedException
 	 */
 	private function lockForSync(Mailbox $mailbox, string $attr, ?int $lock): int {
@@ -334,6 +371,17 @@ class MailboxMapper extends QBMapper {
 			->set('sync_vanished_token', $query->createNamedParameter(null, IQueryBuilder::PARAM_NULL))
 			->where($query->expr()->eq('id', $query->createNamedParameter($mailbox->getId(), IQueryBuilder::PARAM_INT)));
 		$query->executeStatement();
+	}
+
+	/**
+	 * @throws Exception
+	 */
+	public function unmarkContextChatImportScheduledByAccount(int $accountId): void {
+		$qb = $this->db->getQueryBuilder();
+		$qb->update($this->getTableName())
+			->set('context_chat_import_scheduled', $qb->createNamedParameter(false, IQueryBuilder::PARAM_BOOL))
+			->where($qb->expr()->eq('account_id', $qb->createNamedParameter($accountId, IQueryBuilder::PARAM_INT), IQueryBuilder::PARAM_INT));
+		$qb->executeStatement();
 	}
 
 	public function deleteOrphans(): void {

@@ -26,25 +26,22 @@ use OCA\Mail\Protocol\ProtocolFactory;
 use OCA\Mail\Service\Attachment\AttachmentService;
 use OCA\Mail\Service\Avatar\Avatar;
 use OCA\Mail\Service\AvatarService;
+use OCA\Mail\Service\GovernanceLabelService;
 use PHPUnit\Framework\MockObject\MockObject;
 use Psr\Log\LoggerInterface;
 
 final class PreviewEnhancerTest extends TestCase {
 
-	/** @var ProtocolFactory|MockObject */
-	private $protocolFactory;
-	/** @var ImapMapper|MockObject */
-	private $imapMapper;
-	/** @var DbMapper|MockObject */
-	private $dbMapper;
-	/** @var LoggerInterface|MockObject */
-	private $logger;
-	/** @var AvatarService|MockObject */
-	private $avatarService;
+	private ProtocolFactory&MockObject $protocolFactory;
+	private ImapMapper&MockObject $imapMapper;
+	private DbMapper&MockObject $dbMapper;
+	private LoggerInterface&MockObject $logger;
+	private AvatarService&MockObject $avatarService;
 	/** @var PreviewEnhancer */
 	private $previewEnhancer;
-	/** @var AttachmentService|MockObject */
-	private $attachmentService;
+	private AttachmentService&MockObject $attachmentService;
+
+	private GovernanceLabelService&MockObject $governanceLabelService;
 
 	protected function setUp(): void {
 		parent::setUp();
@@ -55,6 +52,7 @@ final class PreviewEnhancerTest extends TestCase {
 		$this->logger = $this->createMock(LoggerInterface::class);
 		$this->avatarService = $this->createMock(AvatarService::class);
 		$this->attachmentService = $this->createMock(AttachmentService::class);
+		$this->governanceLabelService = $this->createMock(GovernanceLabelService::class);
 
 		$this->previewEnhancer = new PreviewEnhancer(
 			$this->protocolFactory,
@@ -62,7 +60,8 @@ final class PreviewEnhancerTest extends TestCase {
 			$this->dbMapper,
 			$this->logger,
 			$this->avatarService,
-			$this->attachmentService
+			$this->attachmentService,
+			$this->governanceLabelService
 		);
 	}
 
@@ -121,6 +120,21 @@ final class PreviewEnhancerTest extends TestCase {
 			->with($account, $mailbox, $this->callback(static fn (Message $message): bool => $message->getStructureAnalyzed()));
 
 		$this->previewEnhancer->process($account, $mailbox, [$message]);
+	}
+
+	public function testStoresGovernanceReferenceOfAnalyzedMessage(): void {
+		[$account, $mailbox] = $this->createImapAccountAndMailbox();
+		$message = $this->createMessage(7);
+		$this->imapMapper->method('getBodyStructureData')
+			->willReturn([7 => new MessageStructureData(false, 'Preview', false, false, false, 'ref=abc; by=alice; sig=00')]);
+		$this->governanceLabelService->method('parseHeader')
+			->with('ref=abc; by=alice; sig=00')
+			->willReturn(['ref' => 'abc', 'sender' => 'alice']);
+
+		$this->previewEnhancer->process($account, $mailbox, [$message]);
+
+		$this->assertSame('abc', $message->getGovernanceRef());
+		$this->assertSame('alice', $message->getGovernanceSender());
 	}
 
 	public function testAnalyzesStructureInChunks(): void {

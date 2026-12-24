@@ -19,7 +19,7 @@ use PHPUnit\Framework\MockObject\MockObject;
 
 final class TransformImageSrcTest extends TestCase {
 	private TransformImageSrc $transform;
-	private IURLGenerator|MockObject $urlGenerator;
+	private IURLGenerator&MockObject $urlGenerator;
 
 	protected function setUp(): void {
 		parent::setUp();

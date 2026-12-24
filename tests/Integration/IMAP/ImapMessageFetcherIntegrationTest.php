@@ -17,6 +17,7 @@ use OCA\Mail\Db\SmimeCertificate;
 use OCA\Mail\Db\SmimeCertificateMapper;
 use OCA\Mail\IMAP\ImapMessageFetcherFactory;
 use OCA\Mail\IMAP\MessageMapper as ImapMessageMapper;
+use OCA\Mail\Service\GovernanceLabelService;
 use OCA\Mail\Service\SmimeService;
 use OCA\Mail\Tests\Integration\Framework\ImapTest;
 use OCA\Mail\Tests\Integration\Framework\ImapTestAccount;
@@ -327,6 +328,39 @@ final class ImapMessageFetcherIntegrationTest extends TestCase {
 		$message = $fetcher->fetchMessage();
 
 		$this->assertSame($expected, $message->jsonSerialize()['hasAiGeneratedHeader']);
+	}
+
+	public static function loadBodyProvider(): array {
+		return [
+			'headers only' => [false],
+			'with body' => [true],
+		];
+	}
+
+	/**
+	 * @dataProvider loadBodyProvider
+	 */
+	public function testFindByIdsReadsHeaders(bool $loadBody): void {
+		$mimeMessage = "From: debug@imap.localhost\r\n"
+			. "To: user@imap.localhost\r\n"
+			. "Subject: Headers\r\n"
+			. "List-Unsubscribe: <https://domain.tld/unsubscribe>\r\n"
+			. GovernanceLabelService::DRAFT_HEADER . ": signed\r\n"
+			. "\r\n"
+			. "Hello\r\n";
+		$uid = $this->saveMimeMessage('INBOX', $mimeMessage);
+
+		$messages = Server::get(ImapMessageMapper::class)->findByIds(
+			$this->getTestClient(),
+			'INBOX',
+			[$uid],
+			$this->account->getUserId(),
+			$loadBody,
+		);
+
+		$this->assertCount(1, $messages);
+		$this->assertSame('signed', $messages[0]->getGovernanceDraftHeader());
+		$this->assertSame('https://domain.tld/unsubscribe', $messages[0]->jsonSerialize()['unsubscribeUrl']);
 	}
 
 	public function testFetchMessageWithInlineImageWithoutFilename(): void {

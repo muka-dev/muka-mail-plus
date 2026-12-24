@@ -11,6 +11,7 @@ declare(strict_types=1);
 namespace OCA\Mail\Service;
 
 use OCA\Mail\Account;
+use OCA\Mail\AuditLog\AuditLogger;
 use OCA\Mail\BackgroundJob\ContextChat\ScheduleJob;
 use OCA\Mail\BackgroundJob\PreviewEnhancementProcessingJob;
 use OCA\Mail\BackgroundJob\QuotaJob;
@@ -61,6 +62,7 @@ class AccountService {
 		private readonly IConfig $config,
 		private readonly ITimeFactory $timeFactory,
 		private DelegationMapper $delegationMapper,
+		private AuditLogger $auditLogger,
 	) {
 		$this->jobList = $jobList;
 	}
@@ -157,6 +159,7 @@ class AccountService {
 		}
 		$this->aliasesService->deleteAll($accountId);
 		$this->mapper->delete($mailAccount);
+		$this->auditLogger->accountDeleted($mailAccount);
 
 		// Invalidate cache to ensure deleted account is not included
 		// in subsequent `findByUserId` and `findByUserIdAndAddress` calls
@@ -176,6 +179,7 @@ class AccountService {
 		}
 		$this->aliasesService->deleteAll($accountId);
 		$this->mapper->delete($mailAccount);
+		$this->auditLogger->accountDeleted($mailAccount);
 
 		// Invalidate cache to ensure deleted account is not included
 		// in subsequent `findByUserId` and `findByUserIdAndAddress` calls
@@ -191,7 +195,11 @@ class AccountService {
 	 * @return MailAccount
 	 */
 	public function save(MailAccount $newAccount, bool $scheduleBackgroundJobs = true): MailAccount {
+		$created = $newAccount->getId() === null;
 		$newAccount = $this->mapper->save($newAccount);
+		if ($created) {
+			$this->auditLogger->accountCreated($newAccount);
+		}
 
 		// Insert background jobs for this account
 		if ($scheduleBackgroundJobs) {

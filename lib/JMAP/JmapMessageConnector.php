@@ -18,19 +18,24 @@ use OCA\Mail\Db\MailboxMapper;
 use OCA\Mail\Db\Message;
 use OCA\Mail\Db\MessageMapper as DatabaseMessageMapper;
 use OCA\Mail\Db\Tag;
+use OCA\Mail\Events\MailboxCacheClearedEvent;
 use OCA\Mail\Events\SynchronizationEvent;
 use OCA\Mail\Exception\ServiceException;
 use OCA\Mail\Protocol\SyncResult;
 use OCA\Mail\Service\JMAP\JmapOperationsService;
 use OCA\Mail\Service\Quota;
 use OCA\Mail\Service\Search\SearchQuery;
+use OCP\AppFramework\Db\TTransactional;
 use OCP\EventDispatcher\IEventDispatcher;
+use OCP\IDBConnection;
 use Psr\Log\LoggerInterface;
 
 /**
  * @psalm-import-type JmapEntityListFilter from JmapOperationsService
  */
 class JmapMessageConnector implements IMessageConnector {
+	use TTransactional;
+
 	public function __construct(
 		private readonly JmapOperationsService $jmapOperationsService,
 		private readonly JmapMessageAdapter $jmapMessageAdapter,
@@ -38,6 +43,7 @@ class JmapMessageConnector implements IMessageConnector {
 		private readonly MailboxMapper $mailboxMapper,
 		private readonly IEventDispatcher $eventDispatcher,
 		private readonly LoggerInterface $logger,
+		private readonly IDBConnection $db,
 	) {
 	}
 
@@ -340,9 +346,12 @@ class JmapMessageConnector implements IMessageConnector {
 
 	#[\Override]
 	public function clearCache(Account $account, Mailbox $mailbox): void {
-		$this->dbMessageMapper->deleteAll($mailbox);
-		$mailbox->setState(null);
-		$this->mailboxMapper->update($mailbox);
+		$this->atomicRetry(function () use ($account, $mailbox): void {
+			$this->dbMessageMapper->deleteAll($mailbox);
+			$mailbox->setState(null);
+			$this->mailboxMapper->update($mailbox);
+			$this->eventDispatcher->dispatchTyped(new MailboxCacheClearedEvent($account, $mailbox));
+		}, $this->db);
 	}
 
 	#[\Override]
@@ -408,6 +417,8 @@ class JmapMessageConnector implements IMessageConnector {
 		$target->setPreviewText($source->getPreviewText());
 		$target->setFlagAttachments($source->getFlagAttachments());
 		$target->setStructureAnalyzed($source->getStructureAnalyzed() === true);
+		$target->setGovernanceRef($source->getGovernanceRef());
+		$target->setGovernanceSender($source->getGovernanceSender());
 		$target->setUpdatedAt($source->getUpdatedAt());
 		$target->setFrom($source->getFrom());
 		$target->setTo($source->getTo());

@@ -11,9 +11,11 @@ import NcCounterBubble from '@nextcloud/vue/components/NcCounterBubble'
 import NavigationMailbox from '../../../components/NavigationMailbox.vue'
 import Nextcloud from '../../../mixins/Nextcloud.js'
 import { getMailboxStatus } from '../../../service/MailboxService.js'
+import { clearCache } from '../../../service/MessageService.js'
 import useMainStore from '../../../store/mainStore.js'
 
 vi.mock('../../../service/MailboxService.js')
+vi.mock('../../../service/MessageService.js')
 
 describe('NavigationMailbox', () => {
 	const subMailboxes = []
@@ -610,6 +612,15 @@ describe('NavigationMailbox', () => {
 		expect(view.vm.canRenameOrDelete).toBe(expected)
 	})
 
+	it('resets the loading state when clearing the cache fails', async () => {
+		clearCache.mockRejectedValue(new Error('Clearing failed'))
+		const view = mountMailbox([])
+
+		await expect(view.vm.clearCache()).rejects.toThrow('Clearing failed')
+
+		expect(view.vm.clearingCache).toBe(false)
+	})
+
 	describe('changing the subscription', () => {
 		it.each([
 			['is offered for a mailbox', [], false, true],
@@ -619,6 +630,53 @@ describe('NavigationMailbox', () => {
 			const view = mountMailbox(attributes, { mailbox: { isSubscribed } })
 
 			expect(view.vm.canChangeSubscription).toBe(expected)
+		})
+	})
+
+	describe('marking all messages as read', () => {
+		it('is offered for the unified inbox', () => {
+			const view = mountMailbox([], {
+				account: { isUnified: true },
+				mailbox: { isUnified: true, specialRole: 'inbox', specialUse: ['inbox'] },
+			})
+
+			expect(view.vm.canMarkAllAsRead).toBe(true)
+			expect(view.vm.hasMessageActions).toBe(false)
+		})
+
+		it.each([
+			['the priority inbox', { isPriorityInbox: true, specialRole: 'inbox', specialUse: ['inbox'] }],
+			['the follow-up reminders', { isUnified: true, specialRole: 'sent', specialUse: ['sent'] }],
+		])('is not offered for %s', (_, mailbox) => {
+			const view = mountMailbox([], { account: { isUnified: true }, mailbox })
+
+			expect(view.vm.canMarkAllAsRead).toBe(false)
+		})
+
+		it.each([
+			['is offered for a mailbox', {}, undefined, true],
+			['is not offered without the seen right', { myAcls: 'lr' }, undefined, false],
+			['is not offered for a non-selectable mailbox', {}, ['\\noselect'], false],
+		])('%s', (_, mailbox, attributes, expected) => {
+			const view = mountMailbox(attributes ?? [], { mailbox })
+
+			expect(view.vm.canMarkAllAsRead).toBe(expected)
+		})
+
+		it('is not offered for the starred filter', () => {
+			const view = shallowMount(NavigationMailbox, {
+				global: {
+					mixins: [Nextcloud],
+					mocks: { $route: { params: {} } },
+				},
+				props: {
+					account: { showSubscribedOnly: false },
+					mailbox: { databaseId: 5, attributes: [], specialUse: [] },
+					filter: 'starred',
+				},
+			})
+
+			expect(view.vm.canMarkAllAsRead).toBe(false)
 		})
 	})
 })
