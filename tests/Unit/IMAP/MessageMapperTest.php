@@ -308,7 +308,7 @@ final class MessageMapperTest extends TestCase {
 		$this->assertEquals($expected, $result);
 	}
 
-	public function testFindAllEmptyMailbox(): void {
+	public function testFindNextUidsEmptyMailbox(): void {
 		/** @var Horde_Imap_Client_Socket|MockObject $client */
 		$client = $this->createMock(Horde_Imap_Client_Socket::class);
 		$mailbox = 'inbox';
@@ -333,19 +333,18 @@ final class MessageMapperTest extends TestCase {
 		$client->expects($this->never())
 			->method('fetch');
 
-		$result = $this->mapper->findAll(
+		$result = $this->mapper->findNextUids(
 			$client,
 			$mailbox,
 			5000,
 			0,
 			$this->createMock(LoggerInterface::class),
 			$this->createMock(PerformanceLoggerTask::class),
-			'user'
 		);
 
 		$this->assertSame(
 			[
-				'messages' => [],
+				'uids' => [],
 				'all' => true,
 				'total' => 0,
 			],
@@ -353,7 +352,7 @@ final class MessageMapperTest extends TestCase {
 		);
 	}
 
-	public function testFindAllNoKnownUid(): void {
+	public function testFindNextUidsNoKnownUid(): void {
 		/** @var Horde_Imap_Client_Socket|MockObject $client */
 		$client = $this->createMock(Horde_Imap_Client_Socket::class);
 		$mailbox = 'inbox';
@@ -395,48 +394,31 @@ final class MessageMapperTest extends TestCase {
 			);
 		$query = new Horde_Imap_Client_Fetch_Query();
 		$query->uid();
-		$uidResults = new Horde_Imap_Client_Fetch_Results();
-		foreach (range(123, 321) as $i) {
-			$uid = new Horde_Imap_Client_Data_Fetch();
-			$uid->setUid($i);
-			$uidResults[$i] = $uid;
-		}
-		$bodyResults = new Horde_Imap_Client_Fetch_Results();
-		$client->expects(self::exactly(2))
+		$client->expects(self::once())
 			->method('fetch')
-			->withConsecutive(
+			->with(
+				$mailbox,
+				$query,
 				[
-					$mailbox,
-					$query,
-					[
-						'ids' => new Horde_Imap_Client_Ids('123:321'),
-					]
-				],
-				[
-					$mailbox,
-					self::anything(),
-					self::anything()
+					'ids' => new Horde_Imap_Client_Ids('123:321'),
 				]
 			)
-			->willReturnOnConsecutiveCalls(
-				$uidResults,
-				$bodyResults
-			);
+			->willReturn($this->createUidResults(...range(123, 321)));
 
-		$result = $this->mapper->findAll(
+		$result = $this->mapper->findNextUids(
 			$client,
 			$mailbox,
 			5000,
 			0,
 			$this->createMock(LoggerInterface::class),
 			$this->createMock(PerformanceLoggerTask::class),
-			'user'
 		);
 
 		self::assertTrue($result['all']);
+		self::assertSame(range(123, 321), $result['uids']);
 	}
 
-	public function testFindAllWithKnownUid(): void {
+	public function testFindNextUidsWithKnownUid(): void {
 		/** @var Horde_Imap_Client_Socket|MockObject $client */
 		$client = $this->createMock(Horde_Imap_Client_Socket::class);
 		$mailbox = 'inbox';
@@ -478,45 +460,28 @@ final class MessageMapperTest extends TestCase {
 			);
 		$query = new Horde_Imap_Client_Fetch_Query();
 		$query->uid();
-		$uidResults = new Horde_Imap_Client_Fetch_Results();
-		foreach (range(123, 321) as $i) {
-			$uid = new Horde_Imap_Client_Data_Fetch();
-			$uid->setUid($i);
-			$uidResults[$i] = $uid;
-		}
-		$bodyResults = new Horde_Imap_Client_Fetch_Results();
-		$client->expects(self::exactly(2))
+		$client->expects(self::once())
 			->method('fetch')
-			->withConsecutive(
+			->with(
+				$mailbox,
+				$query,
 				[
-					$mailbox,
-					$query,
-					[
-						'ids' => new Horde_Imap_Client_Ids('301:321'),
-					]
-				],
-				[
-					$mailbox,
-					self::anything(),
-					self::anything()
+					'ids' => new Horde_Imap_Client_Ids('301:321'),
 				]
 			)
-			->willReturnOnConsecutiveCalls(
-				$uidResults,
-				$bodyResults
-			);
+			->willReturn($this->createUidResults(...range(123, 321)));
 
-		$result = $this->mapper->findAll(
+		$result = $this->mapper->findNextUids(
 			$client,
 			$mailbox,
 			5000,
 			300,
 			$this->createMock(LoggerInterface::class),
 			$this->createMock(PerformanceLoggerTask::class),
-			'user'
 		);
 
 		self::assertTrue($result['all']);
+		self::assertSame(range(301, 321), $result['uids']);
 	}
 
 	/**
@@ -526,7 +491,7 @@ final class MessageMapperTest extends TestCase {
 	 * already reached the upper UID but there are too many messages to fetch,
 	 * so the process will stop before that.
 	 */
-	public function testFindAllPackedLastChunk(): void {
+	public function testFindNextUidsPackedLastChunk(): void {
 		/** @var Horde_Imap_Client_Socket|MockObject $client */
 		$client = $this->createMock(Horde_Imap_Client_Socket::class);
 		$mailbox = 'inbox';
@@ -568,50 +533,75 @@ final class MessageMapperTest extends TestCase {
 			);
 		$query = new Horde_Imap_Client_Fetch_Query();
 		$query->uid();
-		$uidResults = new Horde_Imap_Client_Fetch_Results();
-		foreach (range(92000, 98000) as $i) {
-			$uid = new Horde_Imap_Client_Data_Fetch();
-			$uid->setUid($i);
-			$uidResults[$i] = $uid;
-		}
-		$bodyResults = new Horde_Imap_Client_Fetch_Results();
-		$client->expects(self::exactly(2))
+		$client->expects(self::once())
 			->method('fetch')
-			->withConsecutive(
+			->with(
+				$mailbox,
+				$query,
 				[
-					$mailbox,
-					$query,
-					[
-						'ids' => new Horde_Imap_Client_Ids('92001:99999'),
-					]
-				],
-				[
-					$mailbox,
-					self::anything(),
-					self::anything()
+					'ids' => new Horde_Imap_Client_Ids('92001:99999'),
 				]
 			)
-			->willReturnOnConsecutiveCalls(
-				$uidResults,
-				$bodyResults
-			);
+			->willReturn($this->createUidResults(...range(92000, 98000)));
 
-		$result = $this->mapper->findAll(
+		$result = $this->mapper->findNextUids(
 			$client,
 			$mailbox,
 			5000,
 			92000,
 			$this->createMock(LoggerInterface::class),
 			$this->createMock(PerformanceLoggerTask::class),
-			'user'
 		);
 
 		// This chunk returns 8k messages, when we only expected 5k. So the process
 		// isn't done and the client has to fetch again.
 		self::assertFalse($result['all']);
+		self::assertSame(range(92001, 97000), $result['uids']);
 	}
 
-	public function testFindAllFailsWhenTheServerDoesNotReturnTheUids(): void {
+	public function testFindNextUidsIgnoresChangedMessagesOutsideOfTheRange(): void {
+		$client = $this->createMock(Horde_Imap_Client_Socket::class);
+		$client->method('search')
+			->willReturnCallback(static fn (string $mailbox, $query) => $query === null
+				? ['min' => 1, 'max' => 90000, 'count' => 90000]
+				: ['count' => 3]);
+		$client->method('fetch')
+			->willReturn($this->createUidResults(1, 2, 3, 90000));
+
+		$result = $this->mapper->findNextUids(
+			$client,
+			'inbox',
+			5000,
+			0,
+			$this->createMock(LoggerInterface::class),
+			$this->createMock(PerformanceLoggerTask::class),
+		);
+
+		self::assertSame(['uids' => [1, 2, 3], 'all' => false, 'total' => 90000], $result);
+	}
+
+	public function testFindNextUidsIsCompleteWhenTheLastUidIsGone(): void {
+		$client = $this->createMock(Horde_Imap_Client_Socket::class);
+		$client->method('search')
+			->willReturn(['min' => 11, 'max' => null, 'count' => 1]);
+		$client->method('status')
+			->willReturn(['uidnext' => 13]);
+		$client->method('fetch')
+			->willReturn($this->createUidResults(11));
+
+		$result = $this->mapper->findNextUids(
+			$client,
+			'inbox',
+			5000,
+			0,
+			$this->createMock(LoggerInterface::class),
+			$this->createMock(PerformanceLoggerTask::class),
+		);
+
+		self::assertSame(['uids' => [11], 'all' => true, 'total' => 1], $result);
+	}
+
+	public function testFindNextUidsFailsWhenTheServerDoesNotReturnTheUids(): void {
 		$client = $this->createMock(Horde_Imap_Client_Socket::class);
 		$client->method('search')
 			->willReturn(['min' => 1, 'max' => 2, 'count' => 2]);
@@ -620,18 +610,38 @@ final class MessageMapperTest extends TestCase {
 
 		$this->expectException(ServiceException::class);
 
-		$this->mapper->findAll(
+		$this->mapper->findNextUids(
 			$client,
 			'inbox',
 			5000,
 			0,
 			$this->createMock(LoggerInterface::class),
 			$this->createMock(PerformanceLoggerTask::class),
-			'user'
 		);
 	}
 
-	public function testFindAllGoesOnWhenTheMessagesWereDeletedMeanwhile(): void {
+	public function testFindNextUidsFailsWhenTheServerOnlyReturnsAnotherMessage(): void {
+		$client = $this->createMock(Horde_Imap_Client_Socket::class);
+		$client->method('search')
+			->willReturnCallback(static fn (string $mailbox, $query) => $query === null
+				? ['min' => 1, 'max' => 90000, 'count' => 90000]
+				: ['count' => 3]);
+		$client->method('fetch')
+			->willReturn($this->createUidResults(90000));
+
+		$this->expectException(ServiceException::class);
+
+		$this->mapper->findNextUids(
+			$client,
+			'inbox',
+			5000,
+			0,
+			$this->createMock(LoggerInterface::class),
+			$this->createMock(PerformanceLoggerTask::class),
+		);
+	}
+
+	public function testFindNextUidsGoesOnWhenTheMessagesWereDeletedMeanwhile(): void {
 		$client = $this->createMock(Horde_Imap_Client_Socket::class);
 		$deleted = false;
 		$client->method('search')
@@ -644,20 +654,19 @@ final class MessageMapperTest extends TestCase {
 				return new Horde_Imap_Client_Fetch_Results();
 			});
 
-		$result = $this->mapper->findAll(
+		$result = $this->mapper->findNextUids(
 			$client,
 			'inbox',
 			5000,
 			0,
 			$this->createMock(LoggerInterface::class),
 			$this->createMock(PerformanceLoggerTask::class),
-			'user'
 		);
 
-		self::assertSame(['messages' => [], 'all' => true, 'total' => 0], $result);
+		self::assertSame(['uids' => [], 'all' => true, 'total' => 0], $result);
 	}
 
-	public function testFindAllNoUidCandidates(): void {
+	public function testFindNextUidsNoUidCandidates(): void {
 		/** @var Horde_Imap_Client_Socket|MockObject $client */
 		$client = $this->createMock(Horde_Imap_Client_Socket::class);
 		$mailbox = 'inbox';
@@ -684,18 +693,17 @@ final class MessageMapperTest extends TestCase {
 		$client->expects(self::never())
 			->method('fetch');
 
-		$result = $this->mapper->findAll(
+		$result = $this->mapper->findNextUids(
 			$client,
 			$mailbox,
 			5000,
 			99999,
 			$this->createMock(LoggerInterface::class),
 			$this->createMock(PerformanceLoggerTask::class),
-			'user'
 		);
 
 		self::assertTrue($result['all']);
-		self::assertEmpty($result['messages']);
+		self::assertEmpty($result['uids']);
 	}
 
 	public function testGetFlagged(): void {
@@ -1334,5 +1342,14 @@ final class MessageMapperTest extends TestCase {
 		$this->expectException(ServiceException::class);
 
 		$this->mapper->expunge($client, 'Trash', [1, 2]);
+	}
+
+	private function createUidResults(int ...$uids): Horde_Imap_Client_Fetch_Results {
+		$results = new Horde_Imap_Client_Fetch_Results();
+		foreach ($uids as $uid) {
+			$results[$uid] = new Horde_Imap_Client_Data_Fetch();
+			$results[$uid]->setUid($uid);
+		}
+		return $results;
 	}
 }

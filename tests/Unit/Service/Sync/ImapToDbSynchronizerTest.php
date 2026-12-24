@@ -78,6 +78,8 @@ final class ImapToDbSynchronizerTest extends TestCase {
 	private array $imapCalls = [];
 	/** @var list<string> transaction and write steps of a cache reset, in call order */
 	private array $resetSteps = [];
+	/** @var int[] highest known UID passed to each call of findNextUids */
+	private array $listedAfter = [];
 	private int $now = 0;
 
 	protected function setUp(): void {
@@ -139,8 +141,8 @@ final class ImapToDbSynchronizerTest extends TestCase {
 		[$account, $mailbox, $client] = $this->createPartialSyncFixture();
 		$this->imapSynchronizer->method('sync')->willThrowException(new UidValidityChangedException());
 		$this->dbMapper->method('findHighestUid')->willReturn(null);
-		$this->imapMapper->method('findAll')->willReturn([
-			'messages' => [],
+		$this->imapMapper->method('findNextUids')->willReturn([
+			'uids' => [],
 			'all' => true,
 			'total' => 0,
 		]);
@@ -152,7 +154,7 @@ final class ImapToDbSynchronizerTest extends TestCase {
 	}
 
 	public function testInitialSyncReadsTheCacheClientTokenBeforeFetching(): void {
-		$initialClient = $this->createInitialSyncFixture(['messages' => [], 'all' => true, 'total' => 0]);
+		$initialClient = $this->createInitialSyncFixture(['uids' => [], 'all' => true, 'total' => 0]);
 		[$account, $mailbox] = $this->createAccountAndMailbox();
 		$this->dispatcher->expects($this->once())
 			->method('dispatchTyped')
@@ -160,13 +162,14 @@ final class ImapToDbSynchronizerTest extends TestCase {
 
 		$this->synchronizer->sync($account, $initialClient, $mailbox, $this->createStub(LoggerInterface::class));
 
-		$this->assertSame(['token INBOX', 'findAll'], $this->imapCalls);
+		$this->assertSame(['token INBOX', 'findNextUids'], $this->imapCalls);
 		$this->assertSame(['newToken', 'newToken', 'newToken'], [$mailbox->getSyncNewToken(), $mailbox->getSyncChangedToken(), $mailbox->getSyncVanishedToken()]);
 	}
 
 	public function testIncompleteInitialSyncKeepsItsTokenWithoutBeingCached(): void {
-		$initialClient = $this->createInitialSyncFixture(['messages' => [], 'all' => false, 'total' => 10]);
+		$initialClient = $this->createInitialSyncFixture(['uids' => [1], 'all' => false, 'total' => 10]);
 		[$account, $mailbox] = $this->createAccountAndMailbox();
+		$this->imapMapper->method('findByIds')->willReturn($this->stubImapMessages([1]));
 		$this->mailboxMapper->expects($this->once())
 			->method('update')
 			->with($mailbox)
@@ -181,25 +184,25 @@ final class ImapToDbSynchronizerTest extends TestCase {
 		} catch (IncompleteSyncException) {
 		}
 
-		$this->assertSame(['token INBOX', 'save newToken', 'findAll'], $this->imapCalls);
+		$this->assertSame(['token INBOX', 'save newToken', 'findNextUids'], $this->imapCalls);
 		$this->assertSame([null, 'newToken', 'newToken'], [$mailbox->getSyncNewToken(), $mailbox->getSyncChangedToken(), $mailbox->getSyncVanishedToken()]);
 		$this->assertFalse($mailbox->isCached());
 	}
 
 	public function testResumedInitialSyncFinishesWithTheTokenOfItsFirstRun(): void {
-		$initialClient = $this->createInitialSyncFixture(['messages' => [], 'all' => true, 'total' => 10]);
+		$initialClient = $this->createInitialSyncFixture(['uids' => [], 'all' => true, 'total' => 10]);
 		[$account, $mailbox] = $this->createAccountAndMailbox();
 		$mailbox->setSyncChangedToken('firstToken');
 		$mailbox->setSyncVanishedToken('firstToken');
 
 		$this->synchronizer->sync($account, $initialClient, $mailbox, $this->createStub(LoggerInterface::class));
 
-		$this->assertSame(['findAll'], $this->imapCalls);
+		$this->assertSame(['findNextUids'], $this->imapCalls);
 		$this->assertSame(['firstToken', 'firstToken', 'firstToken'], [$mailbox->getSyncNewToken(), $mailbox->getSyncChangedToken(), $mailbox->getSyncVanishedToken()]);
 	}
 
 	public function testForcedSyncOfACachedMailboxStoresACurrentToken(): void {
-		$initialClient = $this->createInitialSyncFixture(['messages' => [], 'all' => true, 'total' => 0]);
+		$initialClient = $this->createInitialSyncFixture(['uids' => [], 'all' => true, 'total' => 0]);
 		[$account, $mailbox] = $this->createAccountAndCachedMailbox();
 		$this->mailboxMapper->expects($this->once())
 			->method('update')
@@ -208,6 +211,83 @@ final class ImapToDbSynchronizerTest extends TestCase {
 		$this->synchronizer->sync($account, $initialClient, $mailbox, $this->createStub(LoggerInterface::class), force: true);
 
 		$this->assertSame(['newToken', 'newToken', 'newToken'], [$mailbox->getSyncNewToken(), $mailbox->getSyncChangedToken(), $mailbox->getSyncVanishedToken()]);
+	}
+
+	public function testInitialSyncStoresAChunkBeforeFetchingTheNext(): void {
+		$chunkSize = ImapToDbSynchronizer::SYNC_CHUNK_SIZE;
+		$initialClient = $this->createInitialSyncFixture(['uids' => range(1, $chunkSize + 1), 'all' => true, 'total' => $chunkSize + 1]);
+		[$account, $mailbox] = $this->createAccountAndMailbox();
+		$steps = [];
+		$this->imapMapper->method('findByIds')
+			->with($this->logicalNot($this->identicalTo($initialClient)), 'INBOX', $this->isType('array'), 'user')
+			->willReturnCallback(function (Horde_Imap_Client_Base $client, string $mailbox, array $uids) use (&$steps): array {
+				$steps[] = 'fetch ' . count($uids);
+				return $this->stubImapMessages($uids);
+			});
+		$this->dbMapper->method('insertBulk')
+			->willReturnCallback(function (Account $account, Message ...$messages) use (&$steps): void {
+				$steps[] = 'store ' . count($messages);
+			});
+
+		$this->mailboxMapper->method('refreshSyncLocks')
+			->with($mailbox, true, true, true)
+			->willReturnCallback(function () use (&$steps): void {
+				$steps[] = 'refresh';
+			});
+
+		$this->synchronizer->sync($account, $initialClient, $mailbox, $this->createStub(LoggerInterface::class));
+
+		$this->assertSame(["fetch $chunkSize", 'refresh', "store $chunkSize", 'fetch 1', 'refresh', 'store 1', 'refresh'], $steps);
+	}
+
+	public function testInitialSyncKeepsStoredChunksWhenALaterChunkFails(): void {
+		$chunkSize = ImapToDbSynchronizer::SYNC_CHUNK_SIZE;
+		$initialClient = $this->createInitialSyncFixture(['uids' => range(1, 2 * $chunkSize), 'all' => true, 'total' => 2 * $chunkSize]);
+		[$account, $mailbox] = $this->createAccountAndMailbox();
+		$this->imapMapper->method('findByIds')
+			->willReturnCallback(fn (Horde_Imap_Client_Base $client, string $mailbox, array $uids): array => match ($uids[0]) {
+				1 => $this->stubImapMessages($uids),
+				$chunkSize + 1 => throw new Horde_Imap_Client_Exception('connection lost'),
+			});
+		$this->dbMapper->expects($this->once())
+			->method('insertBulk');
+
+		try {
+			$this->synchronizer->sync($account, $initialClient, $mailbox, $this->createStub(LoggerInterface::class));
+			$this->fail('Expected a ServiceException');
+		} catch (ServiceException) {
+		}
+
+		$this->assertFalse($mailbox->isCached());
+	}
+
+	public function testInitialSyncSkipsOnlyTheMessagesTheServerCanNotRead(): void {
+		$uids = range(1, 2 * ImapToDbSynchronizer::RETRY_CHUNK_SIZE);
+		$initialClient = $this->createInitialSyncFixture(['uids' => $uids, 'all' => true, 'total' => count($uids)]);
+		[$account, $mailbox] = $this->createAccountAndMailbox();
+		$this->stubUnreadableMessages([7]);
+		$this->recordStoredMessages();
+
+		$this->synchronizer->sync($account, $initialClient, $mailbox, $this->createStub(LoggerInterface::class));
+
+		$this->assertSame(count($uids) - 1, $this->storedMessageCount);
+		$this->assertTrue($mailbox->isCached());
+	}
+
+	public function testInitialSyncGoesOnAfterAPageThatTheServerCanNotRead(): void {
+		$initialClient = $this->createInitialSyncFixture(
+			['uids' => [1, 2], 'all' => false, 'total' => 3],
+			['uids' => [9], 'all' => true, 'total' => 3],
+		);
+		[$account, $mailbox] = $this->createAccountAndMailbox();
+		$this->stubUnreadableMessages([1, 2]);
+		$this->dbMapper->expects($this->once())
+			->method('insertBulk');
+
+		$this->synchronizer->sync($account, $initialClient, $mailbox, $this->createStub(LoggerInterface::class));
+
+		$this->assertSame([0, 2], $this->listedAfter);
+		$this->assertTrue($mailbox->isCached());
 	}
 
 	public function testPartialSyncReadsTheTokenOfTheSelectedMailboxBeforeTheImapSync(): void {
@@ -226,11 +306,11 @@ final class ImapToDbSynchronizerTest extends TestCase {
 				$this->imapCalls[] = 'sync';
 				throw new UidValidityChangedException();
 			});
-		$this->stubFindAll(['messages' => [], 'all' => true, 'total' => 0]);
+		$this->stubFindNextUids(['uids' => [], 'all' => true, 'total' => 0]);
 
 		$this->synchronizer->sync($account, $client, $mailbox, $this->createStub(LoggerInterface::class));
 
-		$this->assertSame(['select INBOX', 'token INBOX', 'sync', 'token INBOX', 'findAll'], $this->imapCalls);
+		$this->assertSame(['select INBOX', 'token INBOX', 'sync', 'token INBOX', 'findNextUids'], $this->imapCalls);
 		$this->assertSame('newToken', $mailbox->getSyncChangedToken());
 	}
 
@@ -310,7 +390,7 @@ final class ImapToDbSynchronizerTest extends TestCase {
 
 	public function testPartialSyncFetchesNewMessagesInAscendingChunks(): void {
 		[$account, $mailbox, $client] = $this->createPartialSyncFixture(storedUids: range(1, 100));
-		$chunkSize = ImapToDbSynchronizer::PARTIAL_SYNC_CHUNK_SIZE;
+		$chunkSize = ImapToDbSynchronizer::SYNC_CHUNK_SIZE;
 		$this->mockImapSync(array_reverse(range(1, 100 + 2 * $chunkSize + 1)), []);
 		$this->recordFetchedChunks($client);
 		$this->dbMapper->expects($this->exactly(3))
@@ -364,7 +444,7 @@ final class ImapToDbSynchronizerTest extends TestCase {
 
 	public function testPartialSyncSkipsNewChunksWithoutMessages(): void {
 		[$account, $mailbox, $client] = $this->createPartialSyncFixture();
-		$chunkSize = ImapToDbSynchronizer::PARTIAL_SYNC_CHUNK_SIZE;
+		$chunkSize = ImapToDbSynchronizer::SYNC_CHUNK_SIZE;
 		$this->mockImapSync(range(1, $chunkSize + 100), []);
 		$this->imapMapper->method('findByIds')
 			->willReturnCallback(fn (Horde_Imap_Client_Base $client, string $mailbox, array $uids): array => match ($uids[0]) {
@@ -468,7 +548,7 @@ final class ImapToDbSynchronizerTest extends TestCase {
 
 	public function testPartialSyncGoesOnWithoutTheCacheAfterAFailedFetch(): void {
 		[$account, $mailbox, $client] = $this->createPartialSyncFixture();
-		$chunkSize = ImapToDbSynchronizer::PARTIAL_SYNC_CHUNK_SIZE;
+		$chunkSize = ImapToDbSynchronizer::SYNC_CHUNK_SIZE;
 		$this->mockImapSync(range(1, 2 * $chunkSize), [2 * $chunkSize + 1]);
 		$this->protocolFactory->expects($this->once())
 			->method('imapClient')
@@ -506,7 +586,7 @@ final class ImapToDbSynchronizerTest extends TestCase {
 	}
 
 	public static function provideRefusedMessages(): \Iterator {
-		yield 'many' => [ImapToDbSynchronizer::PARTIAL_SYNC_CHUNK_SIZE, ImapToDbSynchronizer::PARTIAL_SYNC_CHUNK_SIZE, 1 + ImapToDbSynchronizer::REFUSAL_SAMPLE_SIZE];
+		yield 'many' => [ImapToDbSynchronizer::SYNC_CHUNK_SIZE, ImapToDbSynchronizer::SYNC_CHUNK_SIZE, 1 + ImapToDbSynchronizer::REFUSAL_SAMPLE_SIZE];
 		yield 'the only one of the mailbox' => [1, 1, 1 + 1];
 		yield 'mailbox emptied meanwhile' => [1, 0, 1];
 	}
@@ -592,7 +672,7 @@ final class ImapToDbSynchronizerTest extends TestCase {
 
 	public function testPartialSyncKeepsStoredChunksAndTokenWhenALaterChunkFails(): void {
 		[$account, $mailbox, $client] = $this->createPartialSyncFixture();
-		$chunkSize = ImapToDbSynchronizer::PARTIAL_SYNC_CHUNK_SIZE;
+		$chunkSize = ImapToDbSynchronizer::SYNC_CHUNK_SIZE;
 		$this->mockImapSync(range(1, 2 * $chunkSize), []);
 		$this->imapMapper->method('findByIds')
 			->willReturnCallback(fn (Horde_Imap_Client_Base $client, string $mailbox, array $uids): array => match ($uids[0]) {
@@ -620,25 +700,9 @@ final class ImapToDbSynchronizerTest extends TestCase {
 		$this->assertSame('token', $mailbox->getSyncNewToken());
 	}
 
-	public function testInitialSyncRefreshesTheLocksBeforeEachChunk(): void {
-		[$account, $mailbox] = $this->createAccountAndMailbox();
-		$capability = $this->createStub(Horde_Imap_Client_Data_Capability_Imap::class);
-		$client = $this->createStub(Horde_Imap_Client_Socket::class);
-		$client->method('__get')->willReturnMap([['capability', $capability]]);
-		$this->protocolFactory->method('imapClient')
-			->willReturn($this->createStub(Horde_Imap_Client_Socket::class));
-		$this->imapMapper->method('findAll')
-			->willReturn(['messages' => $this->stubImapMessages(range(1, 501)), 'all' => true, 'total' => 501]);
-		$this->mailboxMapper->expects($this->exactly(3))
-			->method('refreshSyncLocks')
-			->with($mailbox, true, true, true);
-
-		$this->synchronizer->sync($account, $client, $mailbox, $this->createStub(LoggerInterface::class));
-	}
-
 	public function testPartialSyncRefreshesTheLocksBeforeEachWriteAndTheTokens(): void {
 		[$account, $mailbox, $client] = $this->createPartialSyncFixture();
-		$chunkSize = ImapToDbSynchronizer::PARTIAL_SYNC_CHUNK_SIZE;
+		$chunkSize = ImapToDbSynchronizer::SYNC_CHUNK_SIZE;
 		$this->mockImapSync(range(1, $chunkSize + 1), [1000]);
 		$this->recordFetchedChunks($client);
 		$steps = [];
@@ -692,12 +756,7 @@ final class ImapToDbSynchronizerTest extends TestCase {
 
 	public function testForcedSyncRefreshesAllLocksWhateverTheCriteria(): void {
 		[$account, $mailbox] = $this->createAccountAndMailbox();
-		$capability = $this->createStub(Horde_Imap_Client_Data_Capability_Imap::class);
-		$client = $this->createStub(Horde_Imap_Client_Socket::class);
-		$client->method('__get')->willReturnMap([['capability', $capability]]);
-		$this->protocolFactory->method('imapClient')
-			->willReturn($this->createStub(Horde_Imap_Client_Socket::class));
-		$this->imapMapper->method('findAll')->willReturn(['messages' => [], 'all' => true, 'total' => 0]);
+		$client = $this->createInitialSyncFixture(['uids' => [], 'all' => true, 'total' => 0]);
 		$this->mailboxMapper->expects($this->once())->method('lockForNewSync');
 		$this->mailboxMapper->expects($this->once())->method('lockForChangeSync');
 		$this->mailboxMapper->expects($this->once())->method('lockForVanishedSync');
@@ -711,9 +770,7 @@ final class ImapToDbSynchronizerTest extends TestCase {
 	public function testUidValidityChangeRefreshesTheLocksBeforeClearingTheCache(): void {
 		[$account, $mailbox, $client] = $this->createPartialSyncFixture();
 		$this->imapSynchronizer->method('sync')->willThrowException(new UidValidityChangedException());
-		$this->protocolFactory->method('imapClient')
-			->willReturn($this->createStub(Horde_Imap_Client_Socket::class));
-		$this->imapMapper->method('findAll')->willReturn(['messages' => [], 'all' => true, 'total' => 0]);
+		$this->stubFindNextUids(['uids' => [], 'all' => true, 'total' => 0]);
 		$steps = [];
 		$this->recordLockSteps($steps);
 
@@ -725,9 +782,7 @@ final class ImapToDbSynchronizerTest extends TestCase {
 	public function testMissingModSequencesRefreshTheLocksBeforeClearingTheCache(): void {
 		[$account, $mailbox, $client] = $this->createPartialSyncFixture();
 		$this->imapSynchronizer->method('sync')->willThrowException(new MailboxDoesNotSupportModSequencesException('no mod-sequences'));
-		$this->protocolFactory->method('imapClient')
-			->willReturn($this->createStub(Horde_Imap_Client_Socket::class));
-		$this->imapMapper->method('findAll')->willReturn(['messages' => [], 'all' => true, 'total' => 0]);
+		$this->stubFindNextUids(['uids' => [], 'all' => true, 'total' => 0]);
 		$steps = [];
 		$this->recordLockSteps($steps);
 
@@ -737,7 +792,7 @@ final class ImapToDbSynchronizerTest extends TestCase {
 	}
 
 	public function testSyncUsesTheTokensStoredWhenItGotTheLocks(): void {
-		$client = $this->createInitialSyncFixture(['messages' => [], 'all' => true, 'total' => 0]);
+		$client = $this->createInitialSyncFixture(['uids' => [], 'all' => true, 'total' => 0]);
 		[$account, $mailbox] = $this->createAccountAndCachedMailbox();
 		$this->mailboxMapper->method('lockForVanishedSync')
 			->willReturnCallback(function (): void {
@@ -753,7 +808,7 @@ final class ImapToDbSynchronizerTest extends TestCase {
 
 		$this->synchronizer->sync($account, $client, $mailbox, $this->createStub(LoggerInterface::class));
 
-		$this->assertSame(['lock', 'reload', 'token INBOX', 'findAll'], $this->imapCalls);
+		$this->assertSame(['lock', 'reload', 'token INBOX', 'findNextUids'], $this->imapCalls);
 	}
 
 	public function testClearCacheAlsoClearsTokensStoredSinceTheMailboxWasLoaded(): void {
@@ -932,7 +987,7 @@ final class ImapToDbSynchronizerTest extends TestCase {
 
 	public function testPartialSyncStopsWhenAnotherProcessTookOverTheLocks(): void {
 		[$account, $mailbox, $client] = $this->createPartialSyncFixture();
-		$chunkSize = ImapToDbSynchronizer::PARTIAL_SYNC_CHUNK_SIZE;
+		$chunkSize = ImapToDbSynchronizer::SYNC_CHUNK_SIZE;
 		$this->mockImapSync(range(1, 2 * $chunkSize), []);
 		$this->recordFetchedChunks($client);
 		$mailbox->setSyncNewLock(1000);
@@ -964,7 +1019,7 @@ final class ImapToDbSynchronizerTest extends TestCase {
 
 	public function testPartialSyncFetchesChangedMessagesInChunks(): void {
 		[$account, $mailbox, $client] = $this->createPartialSyncFixture();
-		$chunkSize = ImapToDbSynchronizer::PARTIAL_SYNC_CHUNK_SIZE;
+		$chunkSize = ImapToDbSynchronizer::SYNC_CHUNK_SIZE;
 		$this->mockImapSync([], range(1, 2 * $chunkSize + 1));
 		$this->recordFetchedChunks($client);
 		$this->dbMapper->expects($this->exactly(3))
@@ -1047,7 +1102,7 @@ final class ImapToDbSynchronizerTest extends TestCase {
 
 	public function testPartialSyncSkipsChangedChunksWithoutMessages(): void {
 		[$account, $mailbox, $client] = $this->createPartialSyncFixture();
-		$chunkSize = ImapToDbSynchronizer::PARTIAL_SYNC_CHUNK_SIZE;
+		$chunkSize = ImapToDbSynchronizer::SYNC_CHUNK_SIZE;
 		$this->mockImapSync([], range(1, $chunkSize + 1));
 		$this->imapMapper->method('findByIds')
 			->willReturnCallback(fn (Horde_Imap_Client_Base $client, string $mailbox, array $uids): array => match ($uids[0]) {
@@ -1067,7 +1122,7 @@ final class ImapToDbSynchronizerTest extends TestCase {
 
 	public function testPartialSyncKeepsAllTokensWhenAChangedChunkFailsAfterNewMessages(): void {
 		[$account, $mailbox, $client] = $this->createPartialSyncFixture();
-		$chunkSize = ImapToDbSynchronizer::PARTIAL_SYNC_CHUNK_SIZE;
+		$chunkSize = ImapToDbSynchronizer::SYNC_CHUNK_SIZE;
 		$changedStart = $chunkSize + 1;
 		$this->mockImapSync(range(1, 10), range($changedStart, $changedStart + $chunkSize));
 		$this->imapMapper->method('findByIds')
@@ -1290,30 +1345,31 @@ final class ImapToDbSynchronizerTest extends TestCase {
 	}
 
 	/**
-	 * @param array{messages: IMAPMessage[], all: bool, total: int} $result
+	 * @param array{uids: int[], all: bool, total: int} ...$pages
 	 */
-	private function stubFindAll(array $result): void {
+	private function stubFindNextUids(array ...$pages): void {
 		$this->protocolFactory->method('imapClient')
 			->with($this->anything(), false)
 			->willReturn($this->createStub(Horde_Imap_Client_Socket::class));
-		$this->imapMapper->method('findAll')
-			->willReturnCallback(function () use ($result): array {
-				$this->imapCalls[] = 'findAll';
-				return $result;
+		$this->imapMapper->method('findNextUids')
+			->willReturnCallback(function (Horde_Imap_Client_Socket $client, string $mailbox, int $maxResults, int $highestKnownUid) use (&$pages): array {
+				$this->imapCalls[] = 'findNextUids';
+				$this->listedAfter[] = $highestKnownUid;
+				return array_shift($pages) ?? $this->fail('All pages were listed already');
 			});
 	}
 
 	/**
-	 * @param array{messages: IMAPMessage[], all: bool, total: int} $result of findAll
+	 * @param array{uids: int[], all: bool, total: int} ...$pages of findNextUids
 	 *
 	 * @return Horde_Imap_Client_Socket&MockObject the cache-enabled client
 	 */
-	private function createInitialSyncFixture(array $result): Horde_Imap_Client_Socket {
+	private function createInitialSyncFixture(array ...$pages): Horde_Imap_Client_Socket {
 		$capability = $this->createStub(Horde_Imap_Client_Data_Capability_Imap::class);
 		$client = $this->createMock(Horde_Imap_Client_Socket::class);
 		$client->method('__get')->willReturnMap([['capability', $capability]]);
 		$this->recordSyncToken($client);
-		$this->stubFindAll($result);
+		$this->stubFindNextUids(...$pages);
 		return $client;
 	}
 
