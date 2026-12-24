@@ -110,8 +110,9 @@ class SyncService {
 		?int $changedSince = null,
 		array $refreshIds = [],
 	): Response {
-		$isCached = $mailbox->isCached();
-		if ($partialOnly && !$isCached) {
+		// Without known messages, a cleared cache can't be told apart from a mailbox the client never loaded
+		$isFirstLoad = !$mailbox->isCached() && ($knownIds ?? []) === [];
+		if ($partialOnly && $isFirstLoad) {
 			throw MailboxNotCachedException::from($mailbox);
 		}
 		$now = $this->timeFactory->getTime();
@@ -134,11 +135,8 @@ class SyncService {
 				$knownIds === null ? null : $this->uidsToCheckForChanges($mailbox, $knownIds),
 			);
 
-		if (!$isCached) {
-			// The initial sync fills the cache of a mailbox the client has not
-			// loaded yet; the client loads the first page from the message list
-			// right after. Returning the cache as new messages here would send
-			// every message of the mailbox through the preview enhancer.
+		if ($isFirstLoad) {
+			// The client loads the first page from the message list right after an initial sync
 			return new Response([], [], [], $mailbox->getStats());
 		}
 
