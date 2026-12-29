@@ -18,6 +18,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import de.mko.mail.core.Account
 import de.mko.mail.core.InboxItem
 import de.mko.mail.core.MessageBody
@@ -26,6 +29,7 @@ class MainActivity : ComponentActivity() {
     private val viewModel: MailViewModel by viewModels()
     private val composer: ComposeViewModel by viewModels()
     private val attachments: AttachmentViewModel by viewModels()
+    private val zugkraft: ZugkraftViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -34,6 +38,8 @@ class MainActivity : ComponentActivity() {
             AppTheme {
                 val state by viewModel.state.collectAsState()
                 NewMailAlerts(state.signedIn)
+                val zugkraftState by zugkraft.state.collectAsState()
+                var showZugkraft by rememberSaveable { mutableStateOf(false) }
                 val reader = state.reader
                 val message by composer.state.collectAsState()
                 Notices()
@@ -61,8 +67,20 @@ class MainActivity : ComponentActivity() {
                         onOpen = viewModel::open,
                         onRefresh = viewModel::refresh,
                         onLoadMore = viewModel::loadMore,
-                        onSignOut = viewModel::signOut,
                         onCompose = (state.folder?.account ?: state.accounts.firstOrNull()?.account)?.let { { composer.startNew(it) } },
+                        onSignOut = {
+                            zugkraft.disconnect()
+                            viewModel.signOut()
+                        },
+                        onZugkraft = { showZugkraft = true },
+                    )
+                }
+                if (showZugkraft && state.signedIn) {
+                    ZugkraftDialog(
+                        state = zugkraftState,
+                        onConnect = zugkraft::connect,
+                        onDisconnect = zugkraft::disconnect,
+                        onDismiss = { showZugkraft = false },
                     )
                 }
             }
@@ -91,6 +109,8 @@ class MainActivity : ComponentActivity() {
     private fun MessageReader(reader: Reader, state: UiState) {
         val item = reader.item
         val body = reader.body
+        val customers by zugkraft.state.collectAsState()
+        LaunchedEffect(item.message.id) { zugkraft.lookUp(item) }
         val isDraft = state.accounts.flatMap { it.mailboxes }.any { it.id == item.message.mailboxId && "drafts" in it.specialUse }
         fun action(mode: ReplyMode) = if (body == null || isDraft) null else ({ composer.startReply(item, body, mode) })
         ReaderScreen(
@@ -101,6 +121,13 @@ class MainActivity : ComponentActivity() {
             onReplyAll = action(ReplyMode.REPLY_ALL),
             onForward = action(ReplyMode.FORWARD),
             onEditDraft = if (body == null || !isDraft) null else ({ editDraft(item, body) }),
+            senderInfo = {
+                val access = customers.access
+                val sender = customers.sender?.takeIf { it.messageId == item.message.id }
+                if (access != null && sender != null) {
+                    ZugkraftPanel(access, sender, onTakeOver = zugkraft::takeOver, onLink = ::openLink)
+                }
+            },
         ) {
             val downloads by attachments.state.collectAsState()
             AttachmentList(

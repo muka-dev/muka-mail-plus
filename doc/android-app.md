@@ -99,6 +99,7 @@ Faster delivery is possible with web push in the Notifications app of Nextcloud 
 distributor on the phone. It needs an opt-in in the Mail app that creates a notification per new
 message. The server itself only finds new mail when its own background job syncs, so web push alone
 does not make delivery instant.
+
 ## Sending
 
 A message is saved as a server draft, moved to the outbox and then sent. All steps use the same id, so
@@ -107,6 +108,17 @@ app asks the user to check first. Once in the outbox, the server retries deliver
 
 Text is edited as plain text. The quoted original stays HTML and can only be kept or removed as a whole.
 Not supported: rich text, aliases, S/MIME, sensitivity labels, scheduled sending.
+
+## Zugkraft
+
+Zugkraft is the CRM of the app's owner. Connecting it is optional and separate from the Nextcloud sign-in.
+
+- The app signs in once and stores only a token, encrypted with its own Keystore key. The token opens
+  nothing in Zugkraft except the calls below.
+- Opening a mail sends the sender's address, nothing else, and shows customer, prospect or open inquiry.
+- "Add as inquiry" sends sender, subject and preview after the user has seen and edited them. The full
+  mail and its attachments stay in Nextcloud.
+- Reading mail never depends on Zugkraft: a failed lookup only hides the hint.
 
 ## Trade-offs
 

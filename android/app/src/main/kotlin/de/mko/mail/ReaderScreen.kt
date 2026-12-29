@@ -42,6 +42,7 @@ fun ReaderScreen(
     onReplyAll: (() -> Unit)? = null,
     onForward: (() -> Unit)? = null,
     onEditDraft: (() -> Unit)? = null,
+    senderInfo: @Composable () -> Unit = {},
     attachments: @Composable () -> Unit = {},
 ) {
     val message = reader.item.message
@@ -78,6 +79,7 @@ fun ReaderScreen(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                senderInfo()
             }
             attachments()
             when {
