@@ -167,7 +167,7 @@ abstract class MailDao {
 /** Everything in here can be loaded again, so a new [Database.version] simply starts empty. */
 @Database(
     entities = [AccountRow::class, SyncRow::class, MessageRow::class, BodyRow::class],
-    version = 3,
+    version = 4,
     exportSchema = false,
 )
 abstract class MailDatabase : RoomDatabase() {

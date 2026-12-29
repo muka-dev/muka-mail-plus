@@ -19,11 +19,13 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import de.mko.mail.core.Account
 import de.mko.mail.core.InboxItem
 import de.mko.mail.core.MessageBody
+import de.mko.mail.core.invitation
 
 class MainActivity : ComponentActivity() {
     private val viewModel: MailViewModel by viewModels()
@@ -172,6 +174,8 @@ class MainActivity : ComponentActivity() {
                     onDismiss = { movingId = null },
                 )
             }
+            val invitation = remember(body) { body?.invitation() }
+            invitation?.let { InvitationCard(it) }
             AttachmentList(
                 attachments = body?.attachments.orEmpty(),
                 isLoading = { downloads.isLoading(item.message.id, it) },

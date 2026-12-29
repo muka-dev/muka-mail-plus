@@ -31,7 +31,12 @@ data class Attachment(
 }
 
 @Serializable
-data class CalendarPart(val id: String, @SerialName("messageId") val uid: Int)
+data class CalendarPart(
+    val id: String,
+    @SerialName("messageId") val uid: Int,
+    val method: String = "",
+    val contents: String = "",
+)
 
 @Serializable
 data class DraftAttachment(

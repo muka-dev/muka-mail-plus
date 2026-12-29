@@ -102,6 +102,16 @@
     <string name="attach_from_cloud">From Nextcloud</string>
     <string name="empty_cloud_folder">This folder is empty</string>
     <string name="error_attachment_lost">Nextcloud could not attach a file, so the message was not sent. Check the attachments and try again.</string>
+    <string name="invitation">Invitation</string>
+    <string name="event_cancelled">This event was cancelled</string>
+    <string name="event_updated">This event was updated</string>
+    <string name="event_untitled">(no title)</string>
+    <string name="event_recurring">Recurring event</string>
+    <string name="event_organizer">Organized by %1$s</string>
+    <string name="reply_accepted">%1$s accepted</string>
+    <string name="reply_tentative">%1$s accepted tentatively</string>
+    <string name="reply_declined">%1$s declined</string>
+    <string name="reply_open">%1$s has not decided yet</string>
     <plurals name="digest_unread">
         <item quantity="one">One unread mail</item>
         <item quantity="other">%1$d unread mails</item>
