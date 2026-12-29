@@ -10,7 +10,7 @@
 - IMAP and SMTP passwords stay on the server. The app never asks for or receives them.
 - Prototype scope: accounts, folders, unified inbox, reading, marking as read.
 - Mail that was loaded before stays readable without a network.
-- Not in the prototype: composing, push, attachments, search.
+- Not in the prototype: composing, offline cache, attachments, search.
 
 ## Overview
 
@@ -80,6 +80,21 @@ fields, and a change in these routes needs a matching change in `:core`.
 The server sanitizes the HTML. The app still renders it in a WebView without JavaScript, file access
 or network access, so remote images cannot track the reader.
 
+## New mail notifications
+
+- A background job asks every inbox for changes, at most every 15 minutes (the shortest interval
+  Android allows) and only with a network connection.
+- It sends the ids it knows and the time of the last check, so the answer holds only new messages.
+- The phone talks to Nextcloud only. No push relay or Google service learns about new mail.
+- The lock screen shows "New mail" without sender and subject.
+- Turning the notifications off in the Android settings also stops the requests.
+- A revoked app password stops the job, so it cannot trigger the server's brute force protection.
+
+Faster delivery is possible with web push in the Notifications app of Nextcloud 34 and a UnifiedPush
+distributor on the phone. It needs an opt-in in the Mail app that creates a notification per new
+message. The server itself only finds new mail when its own background job syncs, so web push alone
+does not make delivery instant.
+
 ## Trade-offs
 
 | Decision | Gain | Cost |
@@ -91,6 +106,6 @@ or network access, so remote images cannot track the reader.
 
 ## Revisit later
 
-- Push through `notify_push` or UnifiedPush instead of refreshing by hand.
+- Web push through UnifiedPush, see above.
 - A server-side unified inbox endpoint for users with many accounts.
 - Composing through the outbox API.

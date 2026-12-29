@@ -25,6 +25,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             AppTheme {
                 val state by viewModel.state.collectAsState()
+                NewMailAlerts(state.signedIn)
                 val reader = state.reader
                 when {
                     !state.signedIn -> LoginScreen(
@@ -48,6 +49,11 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        viewModel.refresh()
     }
 
     private fun openLink(url: String): Boolean = try {

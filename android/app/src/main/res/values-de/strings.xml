@@ -35,4 +35,5 @@
     <string name="back">Zurück</string>
     <string name="sign_out">Abmelden</string>
     <string name="unread">Ungelesen</string>
+    <string name="new_mail">Neue Mail</string>
 </resources>
