@@ -9,7 +9,8 @@
 - Sign in once with a Nextcloud user, then see every account set up in Nextcloud Mail.
 - IMAP and SMTP passwords stay on the server. The app never asks for or receives them.
 - Prototype scope: accounts, folders, unified inbox, reading, marking as read.
-- Not in the prototype: composing, offline cache, push, attachments, search.
+- Mail that was loaded before stays readable without a network.
+- Not in the prototype: composing, push, attachments, search.
 
 ## Overview
 
@@ -48,7 +49,7 @@ the CSRF token. No cookies are stored.
 | Accounts | `GET /api/accounts` |
 | Folders | `GET /api/mailboxes?accountId=` |
 | Message list | `GET /api/messages?mailboxId=&limit=&cursor=&view=singleton` |
-| Refresh from IMAP | `POST /api/mailboxes/{id}/sync` with `init: true` |
+| Refresh from IMAP, get changes | `POST /api/mailboxes/{id}/sync` with `init: true`, known `ids`, `changedSince` |
 | Message body | `GET /api/messages/{id}/body` |
 | Mark as read | `PUT /api/messages/{id}/flags` |
 
@@ -61,6 +62,19 @@ fields, and a change in these routes needs a matching change in `:core`.
 - One failing account must not hide the others: errors are kept per account.
 - A failing refresh still shows the messages the server has already cached.
 
+## Offline reading
+
+- `MailCache` (`:core`) is the only access to stored mail, `RoomMailCache` (`:app`) keeps it in a Room database.
+- The app shows the cache first, then asks the server only for new, changed and removed messages.
+- Limits: 200 messages per folder, 500,000 characters per message, 20 million characters for all message
+  bodies. The least recently read bodies go first.
+- On unmetered networks a refresh also loads the 20 newest messages of each inbox. Each one is requested
+  once, even if it turns out too large or is dropped for space.
+- Each folder holds an unbroken run of its newest messages, so a cached page never hides a gap.
+- Rows hold JSON. A new schema version starts empty, because everything can be loaded again.
+- Reading offline does not mark a message as read. That happens when it is opened with a network.
+- The database lies in the private app storage, is not part of backups and is emptied on sign-out.
+
 ## Message rendering
 
 The server sanitizes the HTML. The app still renders it in a WebView without JavaScript, file access
@@ -72,12 +86,11 @@ or network access, so remote images cannot track the reader.
 |---|---|---|
 | Mail API instead of IMAP on the phone | No mail passwords on the device, one sync state | Needs the server, internal API |
 | OkHttp and kotlinx.serialization, no Retrofit | Smaller APK, six calls only | Request code written by hand |
-| No Room cache yet | Much less code | Nothing is readable offline |
+| Room cache stores JSON rows | New API fields need no migration | No SQL queries on message content |
 | Unified inbox merged in the app | No server change | One request per account |
 
 ## Revisit later
 
-- Offline cache with Room, once reading works in daily use.
 - Push through `notify_push` or UnifiedPush instead of refreshing by hand.
 - A server-side unified inbox endpoint for users with many accounts.
 - Composing through the outbox API.
