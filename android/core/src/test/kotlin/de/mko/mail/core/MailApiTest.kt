@@ -1,0 +1,146 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Nextcloud GmbH and Nextcloud contributors
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ */
+package de.mko.mail.core
+
+import java.io.IOException
+import kotlinx.coroutines.test.runTest
+import okhttp3.OkHttpClient
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+
+class MailApiTest {
+    private val server = MockWebServer()
+    private lateinit var api: MailApi
+
+    @Before
+    fun setUp() {
+        server.start()
+        api = MailApi(OkHttpClient(), Credentials(server.url("/nc/").toString(), "alice", "app-pw"))
+    }
+
+    @After
+    fun tearDown() = server.shutdown()
+
+    @Test
+    fun listsAccountsWithAppPasswordAndWithoutCsrfToken() = runTest {
+        server.enqueue(json("""[{"id":7,"accountId":7,"name":"Work","emailAddress":"a@example.org","imapHost":"x"}]"""))
+
+        val accounts = api.accounts()
+
+        assertEquals(listOf(Account(7, "Work", "a@example.org")), accounts)
+        val request = server.takeRequest()
+        assertEquals("GET /nc/index.php/apps/mail/api/accounts HTTP/1.1", request.requestLine)
+        assertEquals("Basic YWxpY2U6YXBwLXB3", request.getHeader("Authorization"))
+        assertEquals("true", request.getHeader("OCS-APIRequest"))
+    }
+
+    @Test
+    fun listsMailboxesOfAnAccount() = runTest {
+        server.enqueue(
+            json(
+                """{"id":7,"mailboxes":[
+                {"databaseId":3,"accountId":7,"name":"INBOX","delimiter":".","specialUse":["inbox"],"specialRole":"inbox","unread":4},
+                {"databaseId":4,"accountId":7,"name":"Lists.Dev","delimiter":".","specialUse":[],"specialRole":0,"unread":0}]}""",
+            ),
+        )
+
+        val mailboxes = api.mailboxes(7)
+
+        assertEquals(listOf(3, 4), mailboxes.map { it.id })
+        assertEquals(4, mailboxes[0].unread)
+        assertTrue(mailboxes[0].isInbox)
+        assertFalse(mailboxes[1].isInbox)
+        assertEquals("/nc/index.php/apps/mail/api/mailboxes?accountId=7", server.takeRequest().path)
+    }
+
+    @Test
+    fun listsSingleMessagesBeforeACursor() = runTest {
+        server.enqueue(
+            json(
+                """[{"databaseId":9,"mailboxId":3,"subject":"Hi","dateInt":1700,"tags":[],
+                "flags":{"seen":false,"flagged":true,"hasAttachments":true,"important":false},
+                "from":[{"label":"Bob","email":"bob@example.org"}],"previewText":null}]""",
+            ),
+        )
+
+        val message = api.messages(3, limit = 20, before = 1800).single()
+
+        assertEquals("Hi", message.subject)
+        assertEquals(1700, message.sentAt)
+        assertEquals(Flags(seen = false, flagged = true, hasAttachments = true), message.flags)
+        assertEquals(Address("Bob", "bob@example.org"), message.from.single())
+        assertEquals(
+            "/nc/index.php/apps/mail/api/messages?mailboxId=3&limit=20&view=singleton&cursor=1800",
+            server.takeRequest().path,
+        )
+    }
+
+    @Test
+    fun omitsTheCursorOnTheFirstPage() = runTest {
+        server.enqueue(json("[]"))
+
+        api.messages(3, limit = 20)
+
+        assertEquals(
+            "/nc/index.php/apps/mail/api/messages?mailboxId=3&limit=20&view=singleton",
+            server.takeRequest().path,
+        )
+    }
+
+    @Test
+    fun loadsTheMessageBody() = runTest {
+        server.enqueue(json("""{"uid":1,"hasHtmlBody":true,"body":"<p>Hi</p>"}"""))
+
+        assertEquals(MessageBody("<p>Hi</p>", hasHtmlBody = true), api.body(9))
+        assertEquals("/nc/index.php/apps/mail/api/messages/9/body", server.takeRequest().path)
+    }
+
+    @Test
+    fun syncAllowsTheInitialSyncOfAnUncachedMailbox() = runTest {
+        server.enqueue(json("{}"))
+
+        api.sync(3)
+
+        val request = server.takeRequest()
+        assertEquals("POST /nc/index.php/apps/mail/api/mailboxes/3/sync HTTP/1.1", request.requestLine)
+        assertEquals("""{"ids":[],"init":true}""", request.body.readUtf8())
+    }
+
+    @Test
+    fun marksAMessageAsSeen() = runTest {
+        server.enqueue(json("[]"))
+
+        api.markSeen(9)
+
+        val request = server.takeRequest()
+        assertEquals("PUT /nc/index.php/apps/mail/api/messages/9/flags HTTP/1.1", request.requestLine)
+        assertEquals("""{"flags":{"seen":true}}""", request.body.readUtf8())
+    }
+
+    @Test
+    fun reportsARevokedAppPassword() {
+        server.enqueue(MockResponse().setResponseCode(401))
+
+        val error = assertThrows(HttpException::class.java) { runTest { api.accounts() } }
+
+        assertEquals(401, error.code)
+    }
+
+    @Test
+    fun reportsAnUnexpectedAnswer() {
+        server.enqueue(MockResponse().setBody("<html>maintenance</html>"))
+
+        assertThrows(IOException::class.java) { runTest { api.accounts() } }
+    }
+
+    private fun json(body: String) = MockResponse().setHeader("Content-Type", "application/json").setBody(body)
+}
