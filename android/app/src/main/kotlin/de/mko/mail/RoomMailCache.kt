@@ -43,7 +43,7 @@ class MessageRow(@PrimaryKey val id: Int, val mailboxId: Int, val sentAt: Long, 
         ForeignKey(MessageRow::class, parentColumns = ["id"], childColumns = ["messageId"], onDelete = ForeignKey.CASCADE),
     ],
 )
-class BodyRow(@PrimaryKey val messageId: Int, val size: Int, val readOrder: Long, val json: String)
+class BodyRow(@PrimaryKey val messageId: Int, val size: Int, val readOrder: Long, val json: String?)
 
 class BodySize(val messageId: Int, val size: Int)
 
@@ -57,6 +57,12 @@ abstract class MailDao {
 
     @Query("SELECT syncedAt FROM sync WHERE mailboxId = :mailboxId")
     abstract suspend fun syncedAt(mailboxId: Int): Long?
+
+    @Query(
+        "SELECT id FROM (SELECT id, sentAt FROM message WHERE mailboxId = :mailboxId ORDER BY sentAt DESC, id DESC LIMIT :newest) " +
+            "WHERE id NOT IN (SELECT messageId FROM body) ORDER BY sentAt DESC, id DESC",
+    )
+    abstract suspend fun idsWithoutBody(mailboxId: Int, newest: Int): List<Int>
 
     @Transaction
     open suspend fun replaceAccounts(rows: List<AccountRow>, mailboxIds: Set<Int>) {
@@ -83,13 +89,13 @@ abstract class MailDao {
     }
 
     @Transaction
-    open suspend fun saveBody(messageId: Int, json: String) {
+    open suspend fun saveBody(messageId: Int, json: String?) {
         if (!hasMessage(messageId)) return
-        saveBody(BodyRow(messageId, json.length, nextReadOrder(), json))
+        saveBody(BodyRow(messageId, json?.length ?: 0, nextReadOrder(), json))
         var total = 0L
         for (body in bodySizes()) {
             total += body.size
-            if (total > MAX_TOTAL_BODY_CHARS) deleteBody(body.messageId)
+            if (total > MAX_TOTAL_BODY_CHARS) emptyBody(body.messageId)
         }
     }
 
@@ -136,8 +142,8 @@ abstract class MailDao {
     @Query("UPDATE body SET readOrder = (SELECT MAX(readOrder) + 1 FROM body) WHERE messageId = :messageId")
     protected abstract suspend fun touchBody(messageId: Int)
 
-    @Query("DELETE FROM body WHERE messageId = :messageId")
-    protected abstract suspend fun deleteBody(messageId: Int)
+    @Query("UPDATE body SET json = NULL, size = 0 WHERE messageId = :messageId")
+    protected abstract suspend fun emptyBody(messageId: Int)
 
     @Query("DELETE FROM message WHERE id = :id")
     protected abstract suspend fun deleteMessage(id: Int)
@@ -161,7 +167,7 @@ abstract class MailDao {
 /** Everything in here can be loaded again, so a new [Database.version] simply starts empty. */
 @Database(
     entities = [AccountRow::class, SyncRow::class, MessageRow::class, BodyRow::class],
-    version = 1,
+    version = 2,
     exportSchema = false,
 )
 abstract class MailDatabase : RoomDatabase() {
@@ -206,9 +212,10 @@ class RoomMailCache(database: MailDatabase) : MailCache {
     override suspend fun body(messageId: Int) = dao.readBody(messageId)?.let(::bodyFromCacheJson)
 
     override suspend fun saveBody(messageId: Int, body: MessageBody) {
-        val json = body.toCacheJson()
-        if (json.length <= MAX_BODY_CHARS) dao.saveBody(messageId, json)
+        dao.saveBody(messageId, body.toCacheJson().takeIf { it.length <= MAX_BODY_CHARS })
     }
+
+    override suspend fun idsWithoutBody(mailboxId: Int, newest: Int) = dao.idsWithoutBody(mailboxId, newest)
 
     override suspend fun clear() = dao.clear()
 

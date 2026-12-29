@@ -257,6 +257,20 @@ class MailRepositoryTest {
         assertTrue(cache.messages(11, limit = 1).single().flags.seen)
     }
 
+    @Test
+    fun prefetchesMissingBodiesOfTheInboxesOnly() = runTest {
+        cache.saveMessages(listOf(cached(1, 300), cached(2, 200), cached(3, 100), Message(4, 12, "Archived", 400)))
+        cache.saveBody(1, MessageBody("one"))
+        responses["GET messages/2/body"] = MockResponse().setResponseCode(500)
+        respond("GET messages/3/body", """{"body":"three"}""")
+        val archive = Mailbox(12, 1, "Archive")
+
+        repository.prefetchBodies(listOf(AccountFolders(account(1, "x"), listOf(inbox(11, 1), archive))))
+
+        assertEquals(listOf("GET messages/2/body", "GET messages/3/body"), requests.toList())
+        assertEquals("three", cache.body(3)?.html)
+    }
+
     private fun cached(id: Int, sentAt: Long) = Message(id, 11, "S$id", sentAt)
 
     private fun respond(key: String, body: String) {

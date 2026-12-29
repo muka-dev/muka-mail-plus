@@ -16,7 +16,7 @@ class MemoryMailCache : MailCache {
     private var folders = emptyList<AccountFolders>()
     private val messages = mutableMapOf<Int, Message>()
     private val syncTimes = mutableMapOf<Int, Long?>()
-    private val bodies = LinkedHashMap<Int, String>(16, 0.75f, true)
+    private val bodies = LinkedHashMap<Int, String?>(16, 0.75f, true)
 
     override suspend fun folders() = mutex.withLock { folders }
 
@@ -52,9 +52,18 @@ class MemoryMailCache : MailCache {
 
     override suspend fun saveBody(messageId: Int, body: MessageBody) = mutex.withLock {
         val text = body.toCacheJson()
-        if (messageId !in messages || text.length > MAX_BODY_CHARS) return@withLock
-        bodies[messageId] = text
-        while (bodies.values.sumOf { it.length.toLong() } > MAX_TOTAL_BODY_CHARS) bodies.remove(bodies.keys.first())
+        if (messageId !in messages) return@withLock
+        bodies[messageId] = text.takeIf { it.length <= MAX_BODY_CHARS }
+        var excess = bodies.values.sumOf { it.orEmpty().length.toLong() } - MAX_TOTAL_BODY_CHARS
+        for (entry in bodies) {
+            if (excess <= 0) break
+            excess -= entry.value.orEmpty().length
+            entry.setValue(null)
+        }
+    }
+
+    override suspend fun idsWithoutBody(mailboxId: Int, newest: Int) = mutex.withLock {
+        newest(mailboxId).take(newest).map { it.id }.filter { it !in bodies }
     }
 
     override suspend fun clear() = mutex.withLock {

@@ -68,6 +68,8 @@ fields, and a change in these routes needs a matching change in `:core`.
 - The app shows the cache first, then asks the server only for new, changed and removed messages.
 - Limits: 200 messages per folder, 500,000 characters per message, 20 million characters for all message
   bodies. The least recently read bodies go first.
+- On unmetered networks a refresh also loads the 20 newest messages of each inbox. Each one is requested
+  once, even if it turns out too large or is dropped for space.
 - Each folder holds an unbroken run of its newest messages, so a cached page never hides a gap.
 - Rows hold JSON. A new schema version starts empty, because everything can be loaded again.
 - Reading offline does not mark a message as read. That happens when it is opened with a network.
