@@ -105,6 +105,27 @@ class MailApiTest {
     }
 
     @Test
+    fun loadsWhatAReplyAndTheAttachmentListNeed() = runTest {
+        server.enqueue(
+            json(
+                """{"uid":55,"messageId":"<m1@example.org>","mailboxId":12,"subject":"Plan","dateInt":1700,
+                "from":[{"label":"Bob","email":"bob@example.org"}],"to":[],"cc":[],"replyTo":[],"signature":null,
+                "hasHtmlBody":false,"body":"Hi","inlineAttachments":[],"scheduling":[],
+                "attachments":[{"id":"2.1","messageId":55,"fileName":null,"mime":"image/png","size":1200,"cid":null,
+                "disposition":"attachment","downloadUrl":"x","isImage":true}]}""",
+            ),
+        )
+
+        val body = api.body(9)
+
+        assertEquals("<m1@example.org>", body.messageId)
+        assertEquals(12, body.mailboxId)
+        assertEquals(1700L, body.sentAt)
+        assertEquals("bob@example.org", body.from.single().email)
+        assertEquals(Attachment("2.1", null, "image/png", 1200, uid = 55), body.attachments.single())
+    }
+
+    @Test
     fun syncAllowsTheInitialSyncOfAnUncachedMailbox() = runTest {
         server.enqueue(json("{}"))
 
