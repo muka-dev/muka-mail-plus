@@ -112,6 +112,11 @@
     <string name="reply_tentative">%1$s accepted tentatively</string>
     <string name="reply_declined">%1$s declined</string>
     <string name="reply_open">%1$s has not decided yet</string>
+    <string name="accept">Accept</string>
+    <string name="accept_tentatively">Maybe</string>
+    <string name="decline">Decline</string>
+    <string name="error_calendar">Could not reach the calendar, so the invitation cannot be answered now.</string>
+    <string name="error_answer">Could not save your answer. Please try again.</string>
     <plurals name="digest_unread">
         <item quantity="one">One unread mail</item>
         <item quantity="other">%1$d unread mails</item>

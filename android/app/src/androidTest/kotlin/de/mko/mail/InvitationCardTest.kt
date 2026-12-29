@@ -4,9 +4,15 @@
  */
 package de.mko.mail
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import de.mko.mail.core.Address
@@ -49,6 +55,22 @@ class InvitationCardTest {
         compose.onNodeWithText("Project start").assertIsDisplayed()
         compose.onNodeWithText("Kiel").assertIsDisplayed()
         compose.onNodeWithText(text(R.string.event_organizer, "Anna")).assertIsDisplayed()
+    }
+
+    @Test
+    fun offersAnswersOnlyWhenTheCalendarAllowsIt() {
+        var state by mutableStateOf(AnswerState(messageId = 1))
+        var chosen: Participation? = null
+        compose.setContent { AppTheme { InvitationCard(meeting, state) { chosen = it } } }
+        compose.onNodeWithText(text(R.string.accept)).assertDoesNotExist()
+
+        state = state.copy(answer = Participation.TENTATIVE)
+        compose.onNodeWithText(text(R.string.accept_tentatively)).assertIsSelected()
+        compose.onNodeWithText(text(R.string.accept)).performClick()
+        assertEquals(Participation.ACCEPTED, chosen)
+
+        state = state.copy(busy = true)
+        compose.onNodeWithText(text(R.string.decline)).assertIsNotEnabled()
     }
 
     @Test

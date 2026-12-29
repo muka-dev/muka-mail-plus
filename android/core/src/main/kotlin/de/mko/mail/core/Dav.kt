@@ -17,6 +17,7 @@ import org.xml.sax.InputSource
 import org.xml.sax.SAXException
 
 internal const val DAV_NAMESPACE = "DAV:"
+internal const val CALDAV_NAMESPACE = "urn:ietf:params:xml:ns:caldav"
 
 internal class DavResource(val url: HttpUrl, private val properties: List<Element>) {
     fun property(namespace: String, name: String): Element? =
@@ -44,8 +45,16 @@ internal class DavClient(private val http: OkHttpClient, private val credentials
         return parseMultistatus(http.fetch(request), url)
     }
 
+    /** Fails when somebody else changed the file since [etag], or created it when [etag] is null. */
+    suspend fun putCalendar(url: HttpUrl, text: String, etag: String?) {
+        val request = Request.Builder().url(url).authenticate(credentials).put(text.toRequestBody(CALENDAR))
+        if (etag == null) request.header("If-None-Match", "*") else request.header("If-Match", etag)
+        http.fetch(request.build())
+    }
+
     companion object {
         const val NAMESPACES = "xmlns:d=\"DAV:\" xmlns:c=\"urn:ietf:params:xml:ns:caldav\""
+        private val CALENDAR = "text/calendar; charset=utf-8".toMediaType()
         private val XML = "application/xml; charset=utf-8".toMediaType()
     }
 }

@@ -7,8 +7,11 @@ package de.mko.mail
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -30,7 +33,7 @@ import java.time.format.FormatStyle
 import java.util.Locale
 
 @Composable
-fun InvitationCard(invitation: Invitation) {
+fun InvitationCard(invitation: Invitation, answer: AnswerState = AnswerState(), onAnswer: (Participation) -> Unit = {}) {
     val colors = MaterialTheme.colorScheme
     Surface(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
@@ -49,9 +52,31 @@ fun InvitationCard(invitation: Invitation) {
             if (invitation.recurring) Detail(stringResource(R.string.event_recurring))
             invitation.location?.let { Detail(it) }
             invitation.organizer?.let { Detail(stringResource(R.string.event_organizer, displayName(it))) }
+            if (answer.answer != null) AnswerChips(answer.answer, enabled = !answer.busy, onAnswer)
+            if (answer.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+            answer.error?.let { Text(stringResource(it), color = colors.error, style = MaterialTheme.typography.bodyMedium) }
         }
     }
 }
+
+@Composable
+private fun AnswerChips(current: Participation, enabled: Boolean, onAnswer: (Participation) -> Unit) =
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        ANSWERS.forEach { (participation, label) ->
+            FilterChip(
+                selected = participation == current,
+                onClick = { if (participation != current) onAnswer(participation) },
+                enabled = enabled,
+                label = { Text(stringResource(label)) },
+            )
+        }
+    }
+
+private val ANSWERS = listOf(
+    Participation.ACCEPTED to R.string.accept,
+    Participation.TENTATIVE to R.string.accept_tentatively,
+    Participation.DECLINED to R.string.decline,
+)
 
 @Composable
 private fun Detail(text: String) = Text(

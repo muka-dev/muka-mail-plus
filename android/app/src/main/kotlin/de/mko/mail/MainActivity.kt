@@ -32,6 +32,7 @@ class MainActivity : ComponentActivity() {
     private val composer: ComposeViewModel by viewModels()
     private val attachments: AttachmentViewModel by viewModels()
     private val cloud: CloudViewModel by viewModels()
+    private val invitations: InvitationViewModel by viewModels()
     private val zugkraft: ZugkraftViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -51,6 +52,7 @@ class MainActivity : ComponentActivity() {
                         composer.discard()
                         attachments.clear()
                         cloud.clear()
+                        invitations.clear()
                     }
                 }
                 when {
@@ -175,7 +177,13 @@ class MainActivity : ComponentActivity() {
                 )
             }
             val invitation = remember(body) { body?.invitation() }
-            invitation?.let { InvitationCard(it) }
+            invitation?.let {
+                val answer by invitations.state.collectAsState()
+                LaunchedEffect(item.message.id) { invitations.lookUp(item.message.id, it) }
+                InvitationCard(it, answer.takeIf { it.messageId == item.message.id } ?: AnswerState()) { choice ->
+                    invitations.answer(it, choice)
+                }
+            }
             AttachmentList(
                 attachments = body?.attachments.orEmpty(),
                 isLoading = { downloads.isLoading(item.message.id, it) },

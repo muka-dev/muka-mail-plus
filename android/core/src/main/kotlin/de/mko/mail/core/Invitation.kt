@@ -35,6 +35,8 @@ data class Invitation(
     val organizer: Address? = null,
     val attendees: List<Attendee> = emptyList(),
     val recurring: Boolean = false,
+    internal val recurrenceId: String? = null,
+    internal val source: String = "",
 ) {
     /** A series may still have dates ahead, so it never counts as over. */
     fun isOver(now: Instant, zoneOfReader: ZoneId): Boolean {
@@ -47,10 +49,10 @@ data class Invitation(
 fun MessageBody.invitation(): Invitation? = scheduling.firstNotNullOfOrNull { part ->
     val method = InvitationMethod.entries.find { it.name == part.method } ?: return@firstNotNullOfOrNull null
     val event = IcsCalendar.parse(part.contents).events.maxByOrNull { it.value("LAST-MODIFIED") ?: it.value("DTSTAMP").orEmpty() }
-    event?.toInvitation(method)
+    event?.toInvitation(method, part.contents)
 }
 
-private fun IcsEvent.toInvitation(method: InvitationMethod): Invitation? {
+private fun IcsEvent.toInvitation(method: InvitationMethod, source: String): Invitation? {
     val start = first("DTSTART")?.toTime() ?: return null
     return Invitation(
         method = method,
@@ -62,11 +64,15 @@ private fun IcsEvent.toInvitation(method: InvitationMethod): Invitation? {
         organizer = first("ORGANIZER")?.toAddress(),
         attendees = all("ATTENDEE").map { Attendee(it.toAddress(), it.participation()) },
         recurring = first("RRULE") != null || first("RDATE") != null,
+        recurrenceId = value("RECURRENCE-ID"),
+        source = source,
     )
 }
 
+internal val Participation.icsName get() = name.replace('_', '-')
+
 internal fun IcsProperty.participation() =
-    Participation.entries.find { it.name.replace('_', '-') == parameter("PARTSTAT")?.uppercase() } ?: Participation.NEEDS_ACTION
+    Participation.entries.find { it.icsName == parameter("PARTSTAT")?.uppercase() } ?: Participation.NEEDS_ACTION
 
 private fun IcsProperty.toAddress() = Address(parameter("CN")?.ifBlank { null }, email)
 

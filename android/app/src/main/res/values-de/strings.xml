@@ -111,6 +111,11 @@
     <string name="reply_tentative">%1$s hat mit Vorbehalt zugesagt</string>
     <string name="reply_declined">%1$s hat abgesagt</string>
     <string name="reply_open">%1$s hat noch nicht entschieden</string>
+    <string name="accept">Zusagen</string>
+    <string name="accept_tentatively">Vielleicht</string>
+    <string name="decline">Absagen</string>
+    <string name="error_calendar">Der Kalender ist nicht erreichbar, die Einladung lässt sich gerade nicht beantworten.</string>
+    <string name="error_answer">Die Antwort konnte nicht gespeichert werden. Bitte erneut versuchen.</string>
     <plurals name="digest_unread">
         <item quantity="one">Eine ungelesene Mail</item>
         <item quantity="other">%1$d ungelesene Mails</item>
