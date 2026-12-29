@@ -9,6 +9,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerializationException
 
 @Serializable
 data class AccountFolders(val account: Account, val mailboxes: List<Mailbox>, val failed: Boolean = false)
@@ -17,20 +18,27 @@ data class InboxItem(val account: Account, val message: Message)
 
 data class InboxPage(val items: List<InboxItem>, val failedAccounts: List<Account>)
 
-class MailRepository(private val api: MailApi) {
-    suspend fun folders(): List<AccountFolders> = api.accounts().mapParallel { account ->
-        try {
-            AccountFolders(account, api.mailboxes(account.id).sortedWith(FOLDER_ORDER))
-        } catch (e: IOException) {
-            e.rethrowIfSignedOut()
-            AccountFolders(account, emptyList(), failed = true)
+class MailRepository(private val api: MailApi, private val cache: MailCache = MemoryMailCache()) {
+    suspend fun cachedFolders(): List<AccountFolders> = cache.folders()
+
+    suspend fun folders(): List<AccountFolders> {
+        val cached = cache.folders().associateBy { it.account.id }
+        val folders = api.accounts().mapParallel { account ->
+            try {
+                AccountFolders(account, api.mailboxes(account.id).sortedWith(FOLDER_ORDER))
+            } catch (e: IOException) {
+                e.rethrowIfSignedOut()
+                AccountFolders(account, cached[account.id]?.mailboxes.orEmpty(), failed = true)
+            }
         }
+        cache.saveFolders(folders)
+        return folders
     }
 
     suspend fun unifiedInbox(folders: List<AccountFolders>, refresh: Boolean): InboxPage {
         val inboxes = folders.flatMap { entry -> entry.mailboxes.filter { it.isInbox }.map { entry.account to it } }
         val results = inboxes.mapParallel { (account, inbox) ->
-            val synced = !refresh || trySync(inbox)
+            val synced = !refresh || refresh(inbox)
             try {
                 InboxPage(page(account, inbox), if (synced) emptyList() else listOf(account))
             } catch (e: IOException) {
@@ -40,7 +48,7 @@ class MailRepository(private val api: MailApi) {
         }
         return InboxPage(
             items = results.flatMap { it.items }.sortedByDescending { it.message.sentAt },
-            failedAccounts = folders.filter { it.failed }.map { it.account } + results.flatMap { it.failedAccounts },
+            failedAccounts = (folders.filter { it.failed }.map { it.account } + results.flatMap { it.failedAccounts }).distinct(),
         )
     }
 
@@ -50,7 +58,29 @@ class MailRepository(private val api: MailApi) {
         refresh: Boolean = false,
         before: Long? = null,
     ): List<InboxItem> {
-        if (refresh) trySync(mailbox)
+        if (refresh) refresh(mailbox)
+        val cached = cache.messages(mailbox.id, PAGE_SIZE, before)
+        val messages = when {
+            cached.size == PAGE_SIZE || (before == null && cached.isNotEmpty()) -> cached
+            else -> try {
+                fetchPage(mailbox, before)
+            } catch (e: IOException) {
+                e.rethrowIfSignedOut()
+                cached.ifEmpty { throw e }
+            }
+        }
+        return messages.map { InboxItem(account, it) }
+    }
+
+    suspend fun body(messageId: Int): MessageBody =
+        cache.body(messageId) ?: api.body(messageId).also { cache.saveBody(messageId, it) }
+
+    suspend fun markSeen(message: Message) {
+        api.markSeen(message.id)
+        cache.saveMessages(listOf(message.copy(flags = message.flags.copy(seen = true))))
+    }
+
+    private suspend fun fetchPage(mailbox: Mailbox, before: Long? = null): List<Message> {
         val messages = try {
             api.messages(mailbox.id, PAGE_SIZE, before)
         } catch (e: HttpException) {
@@ -58,11 +88,29 @@ class MailRepository(private val api: MailApi) {
             api.sync(mailbox.id)
             api.messages(mailbox.id, PAGE_SIZE, before)
         }
-        return messages.map { InboxItem(account, it) }
+        cache.saveMessages(messages)
+        return messages
     }
 
-    private suspend fun trySync(mailbox: Mailbox): Boolean = try {
-        api.sync(mailbox.id)
+    private suspend fun refresh(mailbox: Mailbox): Boolean {
+        if (attempt { sync(mailbox) }) return true
+        // The server may have newer mail than this device even if it cannot reach the mail server.
+        attempt { fetchPage(mailbox) }
+        return false
+    }
+
+    private suspend fun sync(mailbox: Mailbox) {
+        val known = cache.messages(mailbox.id, MailCache.MAX_MESSAGES_PER_MAILBOX).map { it.id }
+        val changes = api.sync(mailbox.id, known, cache.syncedAt(mailbox.id))
+        val removed = changes.removedIds.toSet()
+        // Without a known message the server sends a short first page, so leave the cache empty for a full one.
+        val saved = if (removed.containsAll(known)) emptyList() else changes.added + changes.changed
+        cache.saveSync(mailbox.id, saved, changes.removedIds, changes.syncedAt)
+        if (removed.isNotEmpty() && cache.messages(mailbox.id, PAGE_SIZE).size in 1 until PAGE_SIZE) fetchPage(mailbox)
+    }
+
+    private suspend fun attempt(block: suspend () -> Unit): Boolean = try {
+        block()
         true
     } catch (e: IOException) {
         e.rethrowIfSignedOut()
@@ -88,3 +136,6 @@ class MailRepository(private val api: MailApi) {
         )
     }
 }
+
+/** True if the server could not be reached at all, as opposed to answering with an error. */
+fun IOException.isOffline() = this !is HttpException && cause !is SerializationException
