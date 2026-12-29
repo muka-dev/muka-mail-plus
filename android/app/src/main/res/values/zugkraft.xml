@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  - SPDX-FileCopyrightText: 2026 Nextcloud GmbH and Nextcloud contributors
+  - SPDX-License-Identifier: AGPL-3.0-or-later
+-->
+<resources>
+    <string name="zugkraft">Zugkraft</string>
+    <string name="zugkraft_connect_title">Connect Zugkraft</string>
+    <string name="zugkraft_intro">Shows whether a sender is a customer and turns mails into inquiries. For this, the address of the sender goes to your Zugkraft server when you open a mail.</string>
+    <string name="zugkraft_email">Email address</string>
+    <string name="zugkraft_password">Password</string>
+    <string name="zugkraft_totp">Code from the authenticator app (if set up)</string>
+    <string name="zugkraft_connect">Connect</string>
+    <string name="zugkraft_connected">Connected: %1$s</string>
+    <string name="zugkraft_disconnect">Disconnect</string>
+    <string name="zugkraft_error_login">Email address, password or code is wrong.</string>
+    <string name="zugkraft_error_server">Zugkraft cannot be reached or does not support the app yet.</string>
+    <string name="zugkraft_error_revoked">Zugkraft has ended the connection. Please connect again.</string>
+    <string name="zugkraft_customer">Customer: %1$s</string>
+    <string name="zugkraft_prospect">Prospect: %1$s</string>
+    <string name="zugkraft_inquiry">Open inquiry</string>
+    <string name="zugkraft_in_tenant">%1$s (%2$s)</string>
+    <string name="zugkraft_take_over">Add as inquiry</string>
+    <string name="zugkraft_message">Message</string>
+    <string name="zugkraft_sends_only_this">Only this is sent to Zugkraft, no attachments.</string>
+    <string name="zugkraft_confirm">Add</string>
+    <string name="zugkraft_error_take_over">Could not be added. Please try again.</string>
+</resources>

@@ -43,8 +43,12 @@ class MailApi(private val http: OkHttpClient, private val credentials: Credentia
         return decode(send("POST", url("mailboxes/$mailboxId/sync").build(), request))
     }
 
-    suspend fun markSeen(messageId: Int) {
-        send("PUT", url("messages/$messageId/flags").build(), """{"flags":{"seen":true}}""")
+    suspend fun setSeen(messageId: Int, seen: Boolean) {
+        send("PUT", url("messages/$messageId/flags").build(), """{"flags":{"seen":$seen}}""")
+    }
+
+    suspend fun delete(messageId: Int) {
+        http.fetch(Request.Builder().url(url("messages/$messageId").build()).authenticate(credentials).delete().build())
     }
 
     suspend fun download(messageId: Int, attachmentId: String, target: OutputStream) {

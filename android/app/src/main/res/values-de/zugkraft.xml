@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  - SPDX-FileCopyrightText: 2026 Nextcloud GmbH and Nextcloud contributors
+  - SPDX-License-Identifier: AGPL-3.0-or-later
+-->
+<resources>
+    <string name="zugkraft">Zugkraft</string>
+    <string name="zugkraft_connect_title">Zugkraft verbinden</string>
+    <string name="zugkraft_intro">Zeigt, ob ein Absender Kunde ist, und macht aus Mails Anfragen. Dafür geht beim Öffnen einer Mail die Adresse des Absenders an den Zugkraft-Server.</string>
+    <string name="zugkraft_email">E-Mail-Adresse</string>
+    <string name="zugkraft_password">Passwort</string>
+    <string name="zugkraft_totp">Code aus der Authenticator-App (falls eingerichtet)</string>
+    <string name="zugkraft_connect">Verbinden</string>
+    <string name="zugkraft_connected">Verbunden: %1$s</string>
+    <string name="zugkraft_disconnect">Trennen</string>
+    <string name="zugkraft_error_login">E-Mail-Adresse, Passwort oder Code stimmt nicht.</string>
+    <string name="zugkraft_error_server">Zugkraft ist nicht erreichbar oder kennt die App noch nicht.</string>
+    <string name="zugkraft_error_revoked">Zugkraft hat die Verbindung beendet. Bitte erneut verbinden.</string>
+    <string name="zugkraft_customer">Kunde: %1$s</string>
+    <string name="zugkraft_prospect">Interessent: %1$s</string>
+    <string name="zugkraft_inquiry">Offene Anfrage</string>
+    <string name="zugkraft_in_tenant">%1$s (%2$s)</string>
+    <string name="zugkraft_take_over">Als Anfrage übernehmen</string>
+    <string name="zugkraft_message">Nachricht</string>
+    <string name="zugkraft_sends_only_this">Nur das hier geht an Zugkraft, keine Anhänge.</string>
+    <string name="zugkraft_confirm">Übernehmen</string>
+    <string name="zugkraft_error_take_over">Übernehmen hat nicht geklappt. Bitte erneut versuchen.</string>
+</resources>

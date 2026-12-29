@@ -87,9 +87,19 @@ class MailRepository(private val api: MailApi, private val cache: MailCache = Me
         }
     }
 
-    suspend fun markSeen(message: Message) {
-        api.markSeen(message.id)
-        cache.saveMessages(listOf(message.copy(flags = message.flags.copy(seen = true))))
+    suspend fun setSeen(message: Message, seen: Boolean) {
+        api.setSeen(message.id, seen)
+        cache.saveMessages(listOf(message.copy(flags = message.flags.copy(seen = seen))))
+    }
+
+    /** Moves the message to the trash, or removes it for good if it is already there. */
+    suspend fun delete(message: Message) {
+        try {
+            api.delete(message.id)
+        } catch (e: HttpException) {
+            if (e.code != NO_LONGER_THERE) throw e
+        }
+        cache.deleteMessages(listOf(message.id))
     }
 
     private suspend fun fetchPage(mailbox: Mailbox, before: Long? = null): List<Message> {
@@ -141,6 +151,7 @@ class MailRepository(private val api: MailApi, private val cache: MailCache = Me
         const val PREFETCHED_PER_INBOX = 20
         const val UNAUTHORIZED = 401
         private const val NOT_CACHED = 400
+        private const val NO_LONGER_THERE = 403
 
         private val FOLDER_ORDER = compareBy<Mailbox>(
             { !it.isInbox },

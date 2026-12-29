@@ -140,11 +140,29 @@ class MailApiTest {
     fun marksAMessageAsSeen() = runTest {
         server.enqueue(json("[]"))
 
-        api.markSeen(9)
+        api.setSeen(9, seen = true)
 
         val request = server.takeRequest()
         assertEquals("PUT /nc/index.php/apps/mail/api/messages/9/flags HTTP/1.1", request.requestLine)
         assertEquals("""{"flags":{"seen":true}}""", request.body.readUtf8())
+    }
+
+    @Test
+    fun marksAMessageAsUnread() = runTest {
+        server.enqueue(json("[]"))
+
+        api.setSeen(9, seen = false)
+
+        assertEquals("""{"flags":{"seen":false}}""", server.takeRequest().body.readUtf8())
+    }
+
+    @Test
+    fun deletesAMessage() = runTest {
+        server.enqueue(json("[]"))
+
+        api.delete(9)
+
+        assertEquals("DELETE /nc/index.php/apps/mail/api/messages/9 HTTP/1.1", server.takeRequest().requestLine)
     }
 
     @Test

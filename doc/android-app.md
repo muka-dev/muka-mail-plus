@@ -8,8 +8,8 @@
 
 - Sign in once with a Nextcloud user, then see every account set up in Nextcloud Mail.
 - IMAP and SMTP passwords stay on the server. The app never asks for or receives them.
-- Scope: accounts, folders, unified inbox, reading, marking as read, composing, drafts, attachments.
 - Mail that was loaded before stays readable without a network.
+- Scope: accounts, folders, unified inbox, reading, marking as read, composing, drafts, attachments.
 - Not included yet: search.
 
 ## Overview
@@ -51,7 +51,8 @@ the CSRF token. No cookies are stored.
 | Message list | `GET /api/messages?mailboxId=&limit=&cursor=&view=singleton` |
 | Refresh from IMAP, get changes | `POST /api/mailboxes/{id}/sync` with `init: true`, known `ids`, `changedSince` |
 | Message body | `GET /api/messages/{id}/body` |
-| Mark as read | `PUT /api/messages/{id}/flags` |
+| Mark as read or unread | `PUT /api/messages/{id}/flags` |
+| Move to trash, or delete for good from there | `DELETE /api/messages/{id}` |
 | Download attachment | `GET /api/messages/{id}/attachment/{attachmentId}` |
 | Upload attachment | `POST /api/attachments` (multipart field `attachment`) |
 | Save draft | `POST /api/drafts`, later `PUT /api/drafts/{id}` |
@@ -85,15 +86,6 @@ fields, and a change in these routes needs a matching change in `:core`.
 The server sanitizes the HTML. The app still renders it in a WebView without JavaScript, file access
 or network access, so remote images cannot track the reader.
 
-## Sending
-
-A message is saved as a server draft, moved to the outbox and then sent. All steps use the same id, so
-a retry after a lost answer cannot send it twice: the server answers 404 once the draft is gone, and the
-app asks the user to check first. Once in the outbox, the server retries delivery by itself.
-
-Text is edited as plain text. The quoted original stays HTML and can only be kept or removed as a whole.
-Not supported: rich text, aliases, S/MIME, sensitivity labels, scheduled sending.
-
 ## New mail notifications
 
 - A background job asks every inbox for changes, at most every 15 minutes (the shortest interval
@@ -108,6 +100,37 @@ Faster delivery is possible with web push in the Notifications app of Nextcloud 
 distributor on the phone. It needs an opt-in in the Mail app that creates a notification per new
 message. The server itself only finds new mail when its own background job syncs, so web push alone
 does not make delivery instant.
+
+## Sending
+
+A message is saved as a server draft, moved to the outbox and then sent. All steps use the same id, so
+a retry after a lost answer cannot send it twice: the server answers 404 once the draft is gone, and the
+app asks the user to check first. Once in the outbox, the server retries delivery by itself.
+
+Text is edited as plain text. The quoted original stays HTML and can only be kept or removed as a whole.
+Not supported: rich text, aliases, S/MIME, sensitivity labels, scheduled sending.
+
+## Zugkraft
+
+Zugkraft is the CRM of the app's owner. Connecting it is optional and separate from the Nextcloud sign-in.
+
+- The app signs in once and stores only a token, encrypted with its own Keystore key. The token opens
+  nothing in Zugkraft except the calls below.
+- Opening a mail sends the sender's address, nothing else, and shows customer, prospect or open inquiry.
+- "Add as inquiry" sends sender, subject and preview after the user has seen and edited them. The full
+  mail and its attachments stay in Nextcloud.
+- Reading mail never depends on Zugkraft: a failed lookup only hides the hint.
+
+## Interface
+
+- The inbox opens with one sentence: how much is unread and who wrote last. The phone builds it from
+  the message list. No AI service is involved and no mail content leaves the device.
+- Colour means new: unread mail shows its account colour, read mail is grey. The account name is also
+  written out, so colour is never the only hint.
+- Accounts are chips at the top, all other folders are in a sheet opened from the bar at the bottom.
+- Swipe right toggles read, swipe left deletes. The delete request waits five seconds so it can be
+  undone; if the app is closed before that, the message stays. Screen readers get both as actions.
+- HTML mail stays on a white page because senders design for it. Plain text follows the dark theme.
 
 ## Trade-offs
 

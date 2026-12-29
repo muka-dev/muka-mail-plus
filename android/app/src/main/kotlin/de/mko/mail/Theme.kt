@@ -96,6 +96,7 @@ private val LIGHT_COLORS = lightColorScheme(
     surfaceContainerHighest = Color(0xFFE2E2E9),
     outline = Color(0xFF757780),
     outlineVariant = Color(0xFFC5C6D0),
+    inversePrimary = Color(0xFFB0C6FF),
 )
 
 private val DARK_COLORS = darkColorScheme(
@@ -119,4 +120,5 @@ private val DARK_COLORS = darkColorScheme(
     surfaceContainerHighest = Color(0xFF33343A),
     outline = Color(0xFF8F9099),
     outlineVariant = Color(0xFF44474F),
+    inversePrimary = Color(0xFF0B57D0),
 )

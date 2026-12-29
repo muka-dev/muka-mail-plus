@@ -35,6 +35,7 @@
     <string name="back">Zurück</string>
     <string name="sign_out">Abmelden</string>
     <string name="unread">Ungelesen</string>
+    <string name="new_mail">Neue Mail</string>
     <string name="close">Schließen</string>
     <string name="attach_file">Datei anhängen</string>
     <string name="send">Senden</string>
@@ -69,5 +70,30 @@
     <string name="error_attachment">Der Anhang konnte nicht geladen werden.</string>
     <string name="error_no_viewer">Keine App kann diese Datei öffnen. Sie lässt sich aber speichern.</string>
     <string name="from">Von</string>
-    <string name="new_mail">Neue Mail</string>
+    <string name="all_accounts">Alle</string>
+    <string name="digest_all_read">Alles gelesen</string>
+    <string name="digest_unread_from_two">%1$d ungelesene Mails, zuletzt von %2$s und %3$s</string>
+    <string name="offline">Offline. Zu sehen sind die gespeicherten Mails.</string>
+    <string name="day_today">Heute</string>
+    <string name="day_yesterday">Gestern</string>
+    <string name="day_last_seven">Letzte 7 Tage</string>
+    <string name="day_older">Älter</string>
+    <string name="show_folders">Ordner anzeigen</string>
+    <string name="hide_folders">Ordner ausblenden</string>
+    <string name="mark_read">Als gelesen markieren</string>
+    <string name="mark_unread">Als ungelesen markieren</string>
+    <string name="delete">Löschen</string>
+    <string name="deleted">In den Papierkorb verschoben</string>
+    <string name="deleted_forever">Endgültig gelöscht</string>
+    <string name="undo">Rückgängig</string>
+    <string name="error_change">Die Änderung konnte nicht gespeichert werden.</string>
+    <string name="more_actions">Weitere Aktionen</string>
+    <plurals name="digest_unread">
+        <item quantity="one">Eine ungelesene Mail</item>
+        <item quantity="other">%1$d ungelesene Mails</item>
+    </plurals>
+    <plurals name="digest_unread_from">
+        <item quantity="one">Eine ungelesene Mail von %2$s</item>
+        <item quantity="other">%1$d ungelesene Mails, zuletzt von %2$s</item>
+    </plurals>
 </resources>
