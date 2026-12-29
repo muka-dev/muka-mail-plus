@@ -41,6 +41,7 @@ class MainActivity : ComponentActivity() {
                 val state by viewModel.state.collectAsState()
                 val zugkraftState by zugkraft.state.collectAsState()
                 var showZugkraft by rememberSaveable { mutableStateOf(false) }
+                NewMailAlerts(state.signedIn)
                 val reader = state.reader
                 when {
                     !state.signedIn -> LoginScreen(
@@ -83,6 +84,11 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        viewModel.refresh()
     }
 
     private fun openLink(url: String): Boolean = try {

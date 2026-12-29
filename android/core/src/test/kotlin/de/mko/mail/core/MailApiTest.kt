@@ -142,5 +142,31 @@ class MailApiTest {
         assertThrows(IOException::class.java) { runTest { api.accounts() } }
     }
 
+    @Test
+    fun syncReturnsOnlyWhatChangedSinceTheLastSync() = runTest {
+        server.enqueue(
+            json(
+                """{"newMessages":[{"databaseId":3,"mailboxId":9,"dateInt":300}],
+                "changedMessages":[{"databaseId":2,"mailboxId":9,"dateInt":200,"flags":{"seen":true}}],
+                "vanishedMessages":[1],"stats":{"total":2,"unread":1},"syncedAt":1700}""",
+            ),
+        )
+
+        val changes = api.sync(9, knownIds = listOf(1, 2), changedSince = 1600)
+
+        assertEquals(listOf(3), changes.added.map { it.id })
+        assertEquals(listOf(2), changes.changed.map { it.id })
+        assertEquals(listOf(1), changes.removedIds)
+        assertEquals(1700L, changes.syncedAt)
+        assertEquals("""{"ids":[1,2],"init":true,"changedSince":1600}""", server.takeRequest().body.readUtf8())
+    }
+
+    @Test
+    fun anUnfinishedFirstSyncReportsNoChanges() = runTest {
+        server.enqueue(json("""{"status":"fail","data":[]}""").setResponseCode(202))
+
+        assertEquals(MailboxChanges(), api.sync(9))
+    }
+
     private fun json(body: String) = MockResponse().setHeader("Content-Type", "application/json").setBody(body)
 }
