@@ -55,8 +55,9 @@ fun MessageRow(
 ) {
     val seen = item.message.flags.seen
     val swipe = rememberSwipeToDismissBoxState()
-    LaunchedEffect(swipe.currentValue) {
-        when (swipe.currentValue) {
+    // currentValue already changes under the finger, settledValue only once the row was let go.
+    LaunchedEffect(swipe.settledValue) {
+        when (swipe.settledValue) {
             SwipeToDismissBoxValue.StartToEnd -> {
                 onSeen(!seen)
                 swipe.reset()

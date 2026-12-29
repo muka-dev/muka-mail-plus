@@ -51,6 +51,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
@@ -261,8 +262,10 @@ private fun GroupTitle(group: DayGroup) {
 
 @Composable
 private fun Dock(onFolders: () -> Unit, onCompose: (() -> Unit)?) {
+    val background = MaterialTheme.colorScheme.background
     Box(
-        Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 12.dp),
+        Modifier.fillMaxWidth().background(Brush.verticalGradient(0f to background.copy(alpha = 0f), 0.6f to background))
+            .navigationBarsPadding().padding(horizontal = 16.dp, vertical = 12.dp),
         contentAlignment = Alignment.Center,
     ) {
         Surface(
