@@ -13,6 +13,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import de.mko.mail.core.Account
 import de.mko.mail.core.Address
+import de.mko.mail.core.AttachmentLostException
 import de.mko.mail.core.Draft
 import de.mko.mail.core.DraftAttachment
 import de.mko.mail.core.DraftGoneException
@@ -129,6 +130,8 @@ class ComposeViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    fun attachFromCloud(path: String) = editAttachments { it + DraftAttachment.fromCloud(path) }
+
     fun send() {
         if (state.value?.canSend != true) return
         work(R.string.error_send) { api, state ->
@@ -175,6 +178,8 @@ class ComposeViewModel(application: Application) : AndroidViewModel(application)
                 update { it.copy(busy = false) }
             } catch (_: DraftGoneException) {
                 update { it.copy(busy = false, error = R.string.error_draft_gone, draft = it.draft.copy(serverId = null)) }
+            } catch (e: AttachmentLostException) {
+                update { it.copy(busy = false, error = R.string.error_attachment_lost, draft = e.draft) }
             } catch (_: IOException) {
                 update { it.copy(busy = false, error = failure) }
             } catch (_: SecurityException) {

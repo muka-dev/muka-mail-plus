@@ -76,6 +76,30 @@ class MailSenderTest {
     }
 
     @Test
+    fun attachesAFileFromNextcloudWithoutUploadingIt() = runTest {
+        respond("POST drafts", 201, """{"data":{"id":5,"attachments":[{"id":8,"fileName":"a.pdf"}]}}""")
+
+        val saved = sender.save(draft().copy(attachments = listOf(DraftAttachment.fromCloud("/Kunden/a.pdf"))))
+
+        val sent = sentJson(0)["attachments"]!!.jsonArray.single().jsonObject
+        assertEquals(JsonPrimitive("cloud"), sent["type"])
+        assertEquals(JsonPrimitive("/Kunden/a.pdf"), sent["fileName"])
+        assertEquals(listOf(DraftAttachment("local", "8", "a.pdf")), saved.attachments)
+    }
+
+    @Test
+    fun doesNotSendWhenTheServerDroppedAFile() {
+        respond("POST drafts", 201, """{"data":{"id":5,"attachments":[{"id":8,"fileName":"a.pdf"}]}}""")
+        val files = listOf("/a.pdf", "/gone.pdf").map(DraftAttachment::fromCloud)
+
+        val error = assertThrows(AttachmentLostException::class.java) { runTest { sender.save(draft().copy(attachments = files)) } }
+
+        assertEquals(listOf("gone.pdf"), error.missing)
+        assertEquals(5, error.draft.serverId)
+        assertEquals(listOf("a.pdf"), error.draft.attachments.map { it.fileName })
+    }
+
+    @Test
     fun savesAgainUnderTheSameId() = runTest {
         sender.save(sender.save(draft()).copy(subject = "New"))
 

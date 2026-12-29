@@ -54,11 +54,15 @@ the CSRF token. No cookies are stored.
 | Mark as read or unread | `PUT /api/messages/{id}/flags` |
 | Move to trash, or delete for good from there | `DELETE /api/messages/{id}` |
 | Download attachment | `GET /api/messages/{id}/attachment/{attachmentId}` |
+| Save attachment in Nextcloud | `POST /api/messages/{id}/attachment/{attachmentId}` with `targetPath` |
 | Upload attachment | `POST /api/attachments` (multipart field `attachment`) |
 | Save draft | `POST /api/drafts`, later `PUT /api/drafts/{id}` |
 | Move draft to the Drafts folder | `POST /api/drafts/move/{id}` |
 | Suggest recipients | `GET /api/autoComplete?term=` |
 | Send | `POST /api/outbox/from-draft/{id}`, then `POST /api/outbox/{id}` |
+
+Folders and files come from WebDAV: `PROPFIND /remote.php/dav/files/{user}/`, one folder at a time. The
+server itself copies files between mail and Nextcloud, so they do not pass through the phone.
 
 These are the web client's internal routes, not a stable public API. The parser ignores unknown
 fields, and a change in these routes needs a matching change in `:core`.
@@ -111,6 +115,9 @@ app asks the user to check first. Once in the outbox, the server retries deliver
 Text is edited as plain text. The quoted original stays HTML and can only be kept or removed as a whole.
 Recipients are suggested from the Nextcloud contacts and earlier correspondents. The app sends what is
 typed to Nextcloud only, from the second character on, and needs no access to the phone's contacts.
+
+A file from Nextcloud is attached by its path. The server skips files it cannot read without an error, so
+the app compares the saved draft with what was picked and does not send if one is missing.
 
 Not supported: rich text, aliases, S/MIME, sensitivity labels, scheduled sending.
 

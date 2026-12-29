@@ -25,8 +25,6 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.Button
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
@@ -159,17 +157,7 @@ private fun ReaderActions(
                 FilledTonalIconButton(onClick = { showMore = true }, modifier = Modifier.size(56.dp)) {
                     Icon(Icons.Default.MoreVert, stringResource(R.string.more_actions))
                 }
-                DropdownMenu(expanded = showMore, onDismissRequest = { showMore = false }) {
-                    more.forEach { (label, action) ->
-                        DropdownMenuItem(
-                            text = { Text(stringResource(label)) },
-                            onClick = {
-                                showMore = false
-                                action()
-                            },
-                        )
-                    }
-                }
+                ChoiceMenu(open = showMore, choices = more, onDismiss = { showMore = false })
             }
         }
     }

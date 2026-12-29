@@ -38,6 +38,7 @@ class ComposeScreenTest {
     private var state by mutableStateOf(ComposeState(Draft(work)))
     private var suggestions by mutableStateOf<Suggestions?>(null)
     private var searched = ""
+    private var cloudOpened = 0
     private var sent = 0
     private var discarded = 0
 
@@ -79,6 +80,18 @@ class ComposeScreenTest {
         compose.onNodeWithText(text(R.string.to)).performTextInput("carl")
 
         compose.onNodeWithText("Berta").assertDoesNotExist()
+    }
+
+    @Test
+    fun attachesFromNextcloudAndShowsOnlyTheFileName() {
+        state = ComposeState(Draft(work, attachments = listOf(DraftAttachment.fromCloud("/Kunden/a.pdf"))))
+        show()
+        compose.onNodeWithText("a.pdf").assertIsDisplayed()
+
+        compose.onNodeWithContentDescription(text(R.string.attach_file)).performClick()
+        compose.onNodeWithText(text(R.string.attach_from_cloud)).performClick()
+
+        assertEquals(1, cloudOpened)
     }
 
     @Test
@@ -133,6 +146,7 @@ class ComposeScreenTest {
                 onDiscard = { discarded++ },
                 suggestions = suggestions,
                 onSuggest = { searched = it },
+                onAttachFromCloud = { cloudOpened++ },
             )
         }
     }

@@ -10,6 +10,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -27,6 +28,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -44,6 +46,7 @@ fun AttachmentList(
     isLoading: (Attachment) -> Boolean,
     onOpen: (Attachment) -> Unit,
     onSave: (Attachment, Uri) -> Unit,
+    onSaveToCloud: (Attachment) -> Unit,
 ) {
     var savingId by rememberSaveable { mutableStateOf<String?>(null) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { target ->
@@ -65,13 +68,21 @@ fun AttachmentList(
                     savingId = attachment.id
                     picker.launch(attachment.safeFileName)
                 },
+                onSaveToCloud = { onSaveToCloud(attachment) },
             )
         }
     }
 }
 
 @Composable
-private fun AttachmentRow(attachment: Attachment, loading: Boolean, onOpen: () -> Unit, onSave: () -> Unit) {
+private fun AttachmentRow(
+    attachment: Attachment,
+    loading: Boolean,
+    onOpen: () -> Unit,
+    onSave: () -> Unit,
+    onSaveToCloud: () -> Unit,
+) {
+    var choosing by remember { mutableStateOf(false) }
     Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh, shape = MaterialTheme.shapes.medium) {
         Row(
             Modifier.fillMaxWidth().clickable(enabled = !loading, onClick = onOpen).padding(start = 12.dp),
@@ -85,12 +96,19 @@ private fun AttachmentRow(attachment: Attachment, loading: Boolean, onOpen: () -
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            IconButton(onClick = onSave, enabled = !loading) {
-                if (loading) {
-                    CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                } else {
-                    Icon(painterResource(R.drawable.ic_download), stringResource(R.string.save_attachment, attachment.safeFileName))
+            Box {
+                IconButton(onClick = { choosing = true }, enabled = !loading) {
+                    if (loading) {
+                        CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                    } else {
+                        Icon(painterResource(R.drawable.ic_download), stringResource(R.string.save_attachment, attachment.safeFileName))
+                    }
                 }
+                ChoiceMenu(
+                    open = choosing,
+                    choices = listOf(R.string.save_to_device to onSave, R.string.save_to_cloud to onSaveToCloud),
+                    onDismiss = { choosing = false },
+                )
             }
         }
     }

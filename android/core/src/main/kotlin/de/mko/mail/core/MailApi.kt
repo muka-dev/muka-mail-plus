@@ -62,6 +62,11 @@ class MailApi(private val http: OkHttpClient, private val credentials: Credentia
         http.fetch(request.build()) { it.byteStream().copyTo(target) }
     }
 
+    /** The server copies the attachment itself, so it does not pass through the phone. */
+    suspend fun saveToCloud(messageId: Int, attachmentId: String, folder: String) {
+        send("POST", url("messages/$messageId/attachment/$attachmentId").build(), json.encodeToString(mapOf("targetPath" to folder)))
+    }
+
     suspend fun upload(accountId: Int, name: String, mime: String, open: () -> InputStream): DraftAttachment {
         val file = object : RequestBody() {
             override fun contentType() = mime.toMediaTypeOrNull()

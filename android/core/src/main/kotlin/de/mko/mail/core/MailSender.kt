@@ -11,6 +11,9 @@ enum class SendResult { SENT, QUEUED, FAILED }
 /** The server no longer has the draft: an earlier attempt may have sent it although its answer was lost. */
 class DraftGoneException(cause: HttpException) : IOException("Draft is gone", cause)
 
+/** The server drops files it cannot read without an error. The [draft] is saved, but without the [missing] files. */
+class AttachmentLostException(val draft: Draft, val missing: List<String>) : IOException("Attachment is missing")
+
 class MailSender(private val api: MailApi, private val now: () -> Long = { System.currentTimeMillis() / 1_000 }) {
     suspend fun save(draft: Draft): Draft {
         if (draft.serverId != null) return draft.updatedBy { api.updateDraft(draft.serverId, draft) }
@@ -44,7 +47,11 @@ class MailSender(private val api: MailApi, private val now: () -> Long = { Syste
 
     private suspend fun Draft.updatedBy(request: suspend () -> StoredDraft): Draft {
         val stored = if (serverId == null) request() else orGone(request)
-        return copy(serverId = stored.id, attachments = stored.attachments.map { it.toDraftAttachment() })
+        val saved = copy(serverId = stored.id, attachments = stored.attachments.map { it.toDraftAttachment() })
+        val stillThere = saved.attachments.map { it.displayName }.toMutableList()
+        val missing = attachments.filter { it.isCloudFile }.map { it.displayName }.filterNot(stillThere::remove)
+        if (missing.isNotEmpty()) throw AttachmentLostException(saved, missing)
+        return saved
     }
 
     private suspend fun <T> orGone(request: suspend () -> T): T = try {

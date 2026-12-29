@@ -29,6 +29,7 @@ class MainActivity : ComponentActivity() {
     private val viewModel: MailViewModel by viewModels()
     private val composer: ComposeViewModel by viewModels()
     private val attachments: AttachmentViewModel by viewModels()
+    private val cloud: CloudViewModel by viewModels()
     private val zugkraft: ZugkraftViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -47,6 +48,7 @@ class MainActivity : ComponentActivity() {
                     if (!state.signedIn) {
                         composer.discard()
                         attachments.clear()
+                        cloud.clear()
                     }
                 }
                 when {
@@ -98,6 +100,19 @@ class MainActivity : ComponentActivity() {
     @Composable
     private fun Composer(message: ComposeState, accounts: List<Account>) {
         val suggestions by composer.suggestions.collectAsState()
+        val files by cloud.state.collectAsState()
+        var choosing by rememberSaveable { mutableStateOf(false) }
+        if (choosing) {
+            FilePicker(
+                state = files,
+                onOpen = cloud::open,
+                onPick = {
+                    choosing = false
+                    composer.attachFromCloud(it)
+                },
+                onDismiss = { choosing = false },
+            )
+        }
         ComposeScreen(
             state = message,
             accounts = accounts,
@@ -110,6 +125,7 @@ class MainActivity : ComponentActivity() {
             onDiscard = composer::discard,
             suggestions = suggestions,
             onSuggest = composer::suggest,
+            onAttachFromCloud = { choosing = true },
         )
     }
 
@@ -143,11 +159,25 @@ class MainActivity : ComponentActivity() {
             },
         ) {
             val downloads by attachments.state.collectAsState()
+            val folders by cloud.state.collectAsState()
+            var movingId by rememberSaveable(item.message.id) { mutableStateOf<String?>(null) }
+            body?.attachments?.find { it.id == movingId }?.let { attachment ->
+                FolderPicker(
+                    state = folders,
+                    onOpen = cloud::open,
+                    onPick = {
+                        movingId = null
+                        attachments.saveToCloud(item.message.id, attachment, it)
+                    },
+                    onDismiss = { movingId = null },
+                )
+            }
             AttachmentList(
                 attachments = body?.attachments.orEmpty(),
                 isLoading = { downloads.isLoading(item.message.id, it) },
                 onOpen = { attachments.open(item.message.id, it, ::openFile) },
                 onSave = { attachment, target -> attachments.save(item.message.id, attachment, target) },
+                onSaveToCloud = { movingId = it.id },
             )
         }
     }
