@@ -19,8 +19,8 @@ import de.mko.mail.core.LoginSession
 import de.mko.mail.core.MailApi
 import de.mko.mail.core.MailRepository
 import de.mko.mail.core.Mailbox
-import de.mko.mail.core.isOffline
 import de.mko.mail.core.MessageBody
+import de.mko.mail.core.isOffline
 import de.mko.mail.core.parseServerUrl
 import de.mko.mail.core.toDocument
 import java.io.IOException
