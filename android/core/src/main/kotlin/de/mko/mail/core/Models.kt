@@ -53,3 +53,10 @@ data class MessageBody(
     @SerialName("body") val html: String = "",
     val hasHtmlBody: Boolean = false,
 )
+
+@Serializable
+data class MailboxChanges(
+    val newMessages: List<Message> = emptyList(),
+    val vanishedMessages: List<Int> = emptyList(),
+    val syncedAt: Long? = null,
+)
