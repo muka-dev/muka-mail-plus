@@ -45,6 +45,8 @@ jobs:
           rm -rf vendor/bin
           find vendor -name '.git*' -prune -exec rm -rf {} +
           find vendor -mindepth 3 -maxdepth 3 \( -name tests -o -name test -o -name Tests -o -name docs -o -name benchmarks -o -name examples \) -prune -exec rm -rf {} +
+          # Nextcloud skips app store updates for apps with a .git directory, otherwise occ upgrade replaces the fork
+          mkdir .git
           cd ..
           tar czf "../mail-$VERSION-slim.tar.gz" mail
           cd ..

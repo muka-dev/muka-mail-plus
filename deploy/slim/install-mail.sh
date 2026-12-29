@@ -22,6 +22,8 @@ tar -xzf "$tmp/mail.tar.gz" -C "$tmp"
 mkdir -p apps
 rm -rf apps/mail.new
 mv "$tmp/mail" apps/mail.new
+# Mit .git-Ordner überspringt Nextcloud Store-Updates, sonst ersetzt occ upgrade den Fork durch das Original
+mkdir -p apps/mail.new/.git
 rm -rf apps/mail
 mv apps/mail.new apps/mail
 chown -R 33:33 apps 2>/dev/null || true

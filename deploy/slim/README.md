@@ -72,6 +72,9 @@ Update der Mail-App (neues Release-Paket):
 ./backup.sh && ./install-mail.sh <neues-paket.tar.gz> <sha256-Datei> && docker compose exec -u www-data app php occ upgrade
 ```
 
+`install-mail.sh` legt den leeren Ordner `apps/mail/.git` an. Er muss bleiben: Ohne ihn ersetzt `occ upgrade` den Fork durch
+das originale Mail aus dem App-Store, sobald dort eine höhere Version steht.
+
 Update von Nextcloud: `NC_VERSION` in `.env` um jeweils eine Hauptversion erhöhen (keine Version überspringen), dann:
 
 ```bash
