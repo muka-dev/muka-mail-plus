@@ -5,10 +5,13 @@
 package de.mko.mail
 
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import de.mko.mail.core.Account
 import de.mko.mail.core.AccountFolders
 import de.mko.mail.core.Address
@@ -35,7 +38,7 @@ class InboxScreenTest {
         show(state(items))
 
         compose.onNodeWithText("Quarterly report").assertIsDisplayed()
-        compose.onNodeWithText("home@example.org").assertIsDisplayed()
+        compose.onNode(hasText("home@example.org") and hasClickAction()).assertIsDisplayed()
         compose.onNodeWithText("Dinner on Friday").performClick()
 
         assertEquals(2, opened?.message?.id)
@@ -45,7 +48,8 @@ class InboxScreenTest {
     fun namesTheAccountThatCouldNotBeRefreshed() {
         show(state(emptyList()).copy(failedAccounts = listOf(home)))
 
-        compose.onNodeWithText("home@example.org", substring = true).assertIsDisplayed()
+        val notice = InstrumentationRegistry.getInstrumentation().targetContext.getString(R.string.error_accounts, home.email)
+        compose.onNodeWithText(notice).assertIsDisplayed()
     }
 
     private fun show(state: UiState) = compose.setContent {
