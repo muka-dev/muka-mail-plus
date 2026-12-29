@@ -168,7 +168,14 @@ abstract class MailDatabase : RoomDatabase() {
     abstract fun mail(): MailDao
 
     companion object {
-        fun open(context: Context): MailDatabase = Room.databaseBuilder(context, MailDatabase::class.java, "mail-cache.db")
+        @Volatile
+        private var instance: MailDatabase? = null
+
+        fun get(context: Context): MailDatabase = instance ?: synchronized(this) {
+            instance ?: open(context.applicationContext).also { instance = it }
+        }
+
+        private fun open(context: Context) = Room.databaseBuilder(context, MailDatabase::class.java, "mail-cache.db")
             .fallbackToDestructiveMigration(dropAllTables = true)
             .build()
     }
