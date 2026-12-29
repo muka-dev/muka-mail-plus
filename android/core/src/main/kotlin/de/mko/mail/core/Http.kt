@@ -18,12 +18,15 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
+import okhttp3.ResponseBody
 
 class HttpException(val code: Int) : IOException("HTTP $code")
 
 internal val json = Json { ignoreUnknownKeys = true }
 
-internal suspend fun OkHttpClient.fetch(request: Request): String =
+internal suspend fun OkHttpClient.fetch(request: Request): String = fetch(request) { it.string() }
+
+internal suspend fun <T> OkHttpClient.fetch(request: Request, read: (ResponseBody) -> T): T =
     suspendCancellableCoroutine { continuation ->
         val call = newCall(request)
         continuation.invokeOnCancellation { call.cancel() }
@@ -34,7 +37,7 @@ internal suspend fun OkHttpClient.fetch(request: Request): String =
                 val result = runCatching {
                     response.use {
                         if (!it.isSuccessful) throw HttpException(it.code)
-                        it.body!!.string()
+                        read(it.body!!)
                     }
                 }
                 result.fold(continuation::resume, continuation::resumeWithException)

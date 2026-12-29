@@ -26,6 +26,7 @@ import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -65,6 +66,7 @@ fun InboxScreen(
     onRefresh: () -> Unit,
     onLoadMore: () -> Unit,
     onSignOut: () -> Unit,
+    onCompose: (() -> Unit)? = null,
 ) {
     val drawer = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
@@ -100,6 +102,11 @@ fun InboxScreen(
                         }
                     },
                 )
+            },
+            floatingActionButton = {
+                if (onCompose != null) {
+                    ExtendedFloatingActionButton(onClick = onCompose) { Text(stringResource(R.string.compose)) }
+                }
             },
         ) { padding ->
             PullToRefreshBox(

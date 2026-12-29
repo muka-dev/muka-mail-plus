@@ -8,9 +8,9 @@
 
 - Sign in once with a Nextcloud user, then see every account set up in Nextcloud Mail.
 - IMAP and SMTP passwords stay on the server. The app never asks for or receives them.
-- Prototype scope: accounts, folders, unified inbox, reading, marking as read.
 - Mail that was loaded before stays readable without a network.
-- Not in the prototype: composing, offline cache, attachments, search.
+- Scope: accounts, folders, unified inbox, reading, marking as read, composing, drafts, attachments.
+- Not included yet: search.
 
 ## Overview
 
@@ -52,6 +52,11 @@ the CSRF token. No cookies are stored.
 | Refresh from IMAP, get changes | `POST /api/mailboxes/{id}/sync` with `init: true`, known `ids`, `changedSince` |
 | Message body | `GET /api/messages/{id}/body` |
 | Mark as read | `PUT /api/messages/{id}/flags` |
+| Download attachment | `GET /api/messages/{id}/attachment/{attachmentId}` |
+| Upload attachment | `POST /api/attachments` (multipart field `attachment`) |
+| Save draft | `POST /api/drafts`, later `PUT /api/drafts/{id}` |
+| Move draft to the Drafts folder | `POST /api/drafts/move/{id}` |
+| Send | `POST /api/outbox/from-draft/{id}`, then `POST /api/outbox/{id}` |
 
 These are the web client's internal routes, not a stable public API. The parser ignores unknown
 fields, and a change in these routes needs a matching change in `:core`.
@@ -94,6 +99,14 @@ Faster delivery is possible with web push in the Notifications app of Nextcloud 
 distributor on the phone. It needs an opt-in in the Mail app that creates a notification per new
 message. The server itself only finds new mail when its own background job syncs, so web push alone
 does not make delivery instant.
+## Sending
+
+A message is saved as a server draft, moved to the outbox and then sent. All steps use the same id, so
+a retry after a lost answer cannot send it twice: the server answers 404 once the draft is gone, and the
+app asks the user to check first. Once in the outbox, the server retries delivery by itself.
+
+Text is edited as plain text. The quoted original stays HTML and can only be kept or removed as a whole.
+Not supported: rich text, aliases, S/MIME, sensitivity labels, scheduled sending.
 
 ## Trade-offs
 
@@ -108,4 +121,3 @@ does not make delivery instant.
 
 - Web push through UnifiedPush, see above.
 - A server-side unified inbox endpoint for users with many accounts.
-- Composing through the outbox API.

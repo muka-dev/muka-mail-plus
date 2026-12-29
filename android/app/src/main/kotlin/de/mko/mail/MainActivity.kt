@@ -8,16 +8,24 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import de.mko.mail.core.Account
+import de.mko.mail.core.InboxItem
+import de.mko.mail.core.MessageBody
 
 class MainActivity : ComponentActivity() {
     private val viewModel: MailViewModel by viewModels()
+    private val composer: ComposeViewModel by viewModels()
+    private val attachments: AttachmentViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -27,6 +35,14 @@ class MainActivity : ComponentActivity() {
                 val state by viewModel.state.collectAsState()
                 NewMailAlerts(state.signedIn)
                 val reader = state.reader
+                val message by composer.state.collectAsState()
+                Notices()
+                LaunchedEffect(state.signedIn) {
+                    if (!state.signedIn) {
+                        composer.discard()
+                        attachments.clear()
+                    }
+                }
                 when {
                     !state.signedIn -> LoginScreen(
                         waiting = state.waitingForBrowser,
@@ -34,9 +50,10 @@ class MainActivity : ComponentActivity() {
                         onSignIn = { viewModel.signIn(it, ::openLink) },
                         onCancel = viewModel::cancelSignIn,
                     )
+                    message != null -> message?.let { Composer(it, state.accounts.map { entry -> entry.account }) }
                     reader != null -> {
                         BackHandler(onBack = viewModel::closeReader)
-                        ReaderScreen(reader, onBack = viewModel::closeReader, onLink = ::openLink)
+                        MessageReader(reader, state)
                     }
                     else -> InboxScreen(
                         state = state,
@@ -45,6 +62,7 @@ class MainActivity : ComponentActivity() {
                         onRefresh = viewModel::refresh,
                         onLoadMore = viewModel::loadMore,
                         onSignOut = viewModel::signOut,
+                        onCompose = (state.folder?.account ?: state.accounts.firstOrNull()?.account)?.let { { composer.startNew(it) } },
                     )
                 }
             }
@@ -54,6 +72,76 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         viewModel.refresh()
+    }
+
+    @Composable
+    private fun Composer(message: ComposeState, accounts: List<Account>) = ComposeScreen(
+        state = message,
+        accounts = accounts,
+        onEdit = composer::edit,
+        onSender = composer::changeSender,
+        onAttach = composer::attach,
+        onRemove = composer::remove,
+        onSend = composer::send,
+        onSaveDraft = composer::saveDraft,
+        onDiscard = composer::discard,
+    )
+
+    @Composable
+    private fun MessageReader(reader: Reader, state: UiState) {
+        val item = reader.item
+        val body = reader.body
+        val isDraft = state.accounts.flatMap { it.mailboxes }.any { it.id == item.message.mailboxId && "drafts" in it.specialUse }
+        fun action(mode: ReplyMode) = if (body == null || isDraft) null else ({ composer.startReply(item, body, mode) })
+        ReaderScreen(
+            reader = reader,
+            onBack = viewModel::closeReader,
+            onLink = ::openLink,
+            onReply = action(ReplyMode.REPLY),
+            onReplyAll = action(ReplyMode.REPLY_ALL),
+            onForward = action(ReplyMode.FORWARD),
+            onEditDraft = if (body == null || !isDraft) null else ({ editDraft(item, body) }),
+        ) {
+            val downloads by attachments.state.collectAsState()
+            AttachmentList(
+                attachments = body?.attachments.orEmpty(),
+                isLoading = { downloads.isLoading(item.message.id, it) },
+                onOpen = { attachments.open(item.message.id, it, ::openFile) },
+                onSave = { attachment, target -> attachments.save(item.message.id, attachment, target) },
+            )
+        }
+    }
+
+    @Composable
+    private fun Notices() {
+        val sent by composer.notice.collectAsState()
+        val downloads by attachments.state.collectAsState()
+        LaunchedEffect(sent) {
+            sent?.let {
+                showToast(it)
+                composer.noticeShown()
+            }
+        }
+        LaunchedEffect(downloads.notice) {
+            downloads.notice?.let {
+                showToast(it)
+                attachments.noticeShown()
+            }
+        }
+    }
+
+    private fun editDraft(item: InboxItem, body: MessageBody) {
+        composer.editDraft(item, body)
+        viewModel.closeReader()
+    }
+
+    private fun showToast(text: Int) = Toast.makeText(this, text, Toast.LENGTH_LONG).show()
+
+    private fun openFile(uri: Uri, type: String): Boolean = try {
+        startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, type).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+        true
+    } catch (_: ActivityNotFoundException) {
+        false
     }
 
     private fun openLink(url: String): Boolean = try {

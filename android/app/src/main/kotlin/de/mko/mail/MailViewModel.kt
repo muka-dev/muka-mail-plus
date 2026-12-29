@@ -20,10 +20,10 @@ import de.mko.mail.core.MailApi
 import de.mko.mail.core.MailRepository
 import de.mko.mail.core.Mailbox
 import de.mko.mail.core.isOffline
+import de.mko.mail.core.MessageBody
 import de.mko.mail.core.parseServerUrl
 import de.mko.mail.core.toDocument
 import java.io.IOException
-import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -31,11 +31,15 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
-import okhttp3.OkHttpClient
 
 data class Folder(val account: Account, val mailbox: Mailbox)
 
-data class Reader(val item: InboxItem, val document: String? = null, val failed: Boolean = false)
+data class Reader(
+    val item: InboxItem,
+    val document: String? = null,
+    val failed: Boolean = false,
+    val body: MessageBody? = null,
+)
 
 data class UiState(
     val signedIn: Boolean,
@@ -52,7 +56,7 @@ data class UiState(
 )
 
 class MailViewModel(application: Application) : AndroidViewModel(application) {
-    private val http = OkHttpClient.Builder().readTimeout(READ_TIMEOUT_SECONDS, TimeUnit.SECONDS).build()
+    private val http = httpClient
     private val loginFlow = LoginFlow(http, application.getString(R.string.app_name))
     private val store = CredentialStore(application)
     private val cache = RoomMailCache(MailDatabase.get(application))
@@ -166,8 +170,8 @@ class MailViewModel(application: Application) : AndroidViewModel(application) {
         readerJob?.cancel()
         readerJob = viewModelScope.launch {
             try {
-                val document = repository.body(item.message.id).toDocument()
-                mutableState.update { it.copy(reader = Reader(item, document)) }
+                val body = repository.body(item.message.id)
+                mutableState.update { it.copy(reader = Reader(item, body.toDocument(), body = body)) }
                 if (!item.message.flags.seen) {
                     repository.markSeen(item.message)
                     showAsSeen(item)
@@ -251,7 +255,6 @@ class MailViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private companion object {
-        const val READ_TIMEOUT_SECONDS = 60L
         const val POLL_INTERVAL_MS = 2_000L
         const val LOGIN_TIMEOUT_MS = 20 * 60 * 1_000L
     }
