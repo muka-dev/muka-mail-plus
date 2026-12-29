@@ -100,6 +100,19 @@ class MainActivity : ComponentActivity() {
     @Composable
     private fun Composer(message: ComposeState, accounts: List<Account>) {
         val suggestions by composer.suggestions.collectAsState()
+        val files by cloud.state.collectAsState()
+        var choosing by rememberSaveable { mutableStateOf(false) }
+        if (choosing) {
+            FilePicker(
+                state = files,
+                onOpen = cloud::open,
+                onPick = {
+                    choosing = false
+                    composer.attachFromCloud(it)
+                },
+                onDismiss = { choosing = false },
+            )
+        }
         ComposeScreen(
             state = message,
             accounts = accounts,
@@ -112,6 +125,7 @@ class MainActivity : ComponentActivity() {
             onDiscard = composer::discard,
             suggestions = suggestions,
             onSuggest = composer::suggest,
+            onAttachFromCloud = { choosing = true },
         )
     }
 

@@ -98,6 +98,10 @@
     <string name="error_cloud_list">Could not load the files.</string>
     <string name="parent_folder">Parent folder</string>
     <string name="no_folders">No subfolders</string>
+    <string name="attach_from_device">From this device</string>
+    <string name="attach_from_cloud">From Nextcloud</string>
+    <string name="empty_cloud_folder">This folder is empty</string>
+    <string name="error_attachment_lost">Nextcloud could not attach a file, so the message was not sent. Check the attachments and try again.</string>
     <plurals name="digest_unread">
         <item quantity="one">One unread mail</item>
         <item quantity="other">%1$d unread mails</item>

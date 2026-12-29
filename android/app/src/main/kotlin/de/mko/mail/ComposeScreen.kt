@@ -79,7 +79,9 @@ fun ComposeScreen(
     onDiscard: () -> Unit,
     suggestions: Suggestions? = null,
     onSuggest: (String) -> Unit = {},
+    onAttachFromCloud: () -> Unit = {},
 ) {
+    var attaching by remember { mutableStateOf(false) }
     var closing by rememberSaveable { mutableStateOf(false) }
     fun close() {
         if (state.changed) closing = true else onDiscard()
@@ -104,8 +106,18 @@ fun ComposeScreen(
                     IconButton(onClick = ::close) { Icon(Icons.Default.Close, stringResource(R.string.close)) }
                 },
                 actions = {
-                    IconButton(onClick = { picker.launch(arrayOf("*/*")) }, enabled = !state.busy) {
-                        Icon(painterResource(R.drawable.ic_attachment), stringResource(R.string.attach_file))
+                    Box {
+                        IconButton(onClick = { attaching = true }, enabled = !state.busy) {
+                            Icon(painterResource(R.drawable.ic_attachment), stringResource(R.string.attach_file))
+                        }
+                        ChoiceMenu(
+                            open = attaching,
+                            choices = listOf(
+                                R.string.attach_from_device to { picker.launch(arrayOf("*/*")) },
+                                R.string.attach_from_cloud to onAttachFromCloud,
+                            ),
+                            onDismiss = { attaching = false },
+                        )
                     }
                     IconButton(onClick = onSend, enabled = state.canSend) {
                         Icon(Icons.AutoMirrored.Default.Send, stringResource(R.string.send))
@@ -127,7 +139,7 @@ fun ComposeScreen(
                     enabled = !state.busy,
                 )
                 state.draft.attachments.filterNot { it.hidden }.forEach { attachment ->
-                    RemovableChip(attachment.fileName ?: attachment.id, enabled = !state.busy) { onRemove(attachment) }
+                    RemovableChip(attachment.displayName, enabled = !state.busy) { onRemove(attachment) }
                 }
                 PlainField(
                     value = state.draft.text,

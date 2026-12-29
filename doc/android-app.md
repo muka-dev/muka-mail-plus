@@ -116,6 +116,9 @@ Text is edited as plain text. The quoted original stays HTML and can only be kep
 Recipients are suggested from the Nextcloud contacts and earlier correspondents. The app sends what is
 typed to Nextcloud only, from the second character on, and needs no access to the phone's contacts.
 
+A file from Nextcloud is attached by its path. The server skips files it cannot read without an error, so
+the app compares the saved draft with what was picked and does not send if one is missing.
+
 Not supported: rich text, aliases, S/MIME, sensitivity labels, scheduled sending.
 
 ## Zugkraft

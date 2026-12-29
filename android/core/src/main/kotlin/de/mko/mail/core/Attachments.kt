@@ -41,4 +41,13 @@ data class DraftAttachment(
     val mailboxId: Int? = null,
     val uid: Int? = null,
     @Transient val hidden: Boolean = false,
-)
+) {
+    val displayName get() = fileName?.substringAfterLast('/') ?: id
+    val isCloudFile get() = type == CLOUD
+
+    companion object {
+        private const val CLOUD = "cloud"
+
+        fun fromCloud(path: String) = DraftAttachment(CLOUD, path, path)
+    }
+}

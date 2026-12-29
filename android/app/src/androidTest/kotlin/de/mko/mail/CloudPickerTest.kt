@@ -67,6 +67,20 @@ class CloudPickerTest {
     }
 
     @Test
+    fun picksAFileToAttach() {
+        var picked: String? = null
+        compose.setContent {
+            AppTheme {
+                FilePicker(state, onOpen = { state = CloudState(it, tree.getValue(it)) }, onPick = { picked = it }, onDismiss = {})
+            }
+        }
+
+        compose.onNodeWithText("note.txt").performClick()
+
+        assertEquals("/note.txt", picked)
+    }
+
+    @Test
     fun cannotSaveIntoAFolderThatDidNotLoad() {
         state = CloudState("/gone", failed = true)
         compose.setContent { AppTheme { FolderPicker(state, onOpen = {}, onPick = {}, onDismiss = {}) } }

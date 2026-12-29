@@ -97,6 +97,10 @@
     <string name="error_cloud_list">Die Dateien konnten nicht geladen werden.</string>
     <string name="parent_folder">Übergeordneter Ordner</string>
     <string name="no_folders">Keine Unterordner</string>
+    <string name="attach_from_device">Von diesem Gerät</string>
+    <string name="attach_from_cloud">Aus Nextcloud</string>
+    <string name="empty_cloud_folder">Dieser Ordner ist leer</string>
+    <string name="error_attachment_lost">Nextcloud konnte eine Datei nicht anhängen, die Nachricht wurde nicht gesendet. Bitte Anhänge prüfen und erneut versuchen.</string>
     <plurals name="digest_unread">
         <item quantity="one">Eine ungelesene Mail</item>
         <item quantity="other">%1$d ungelesene Mails</item>
