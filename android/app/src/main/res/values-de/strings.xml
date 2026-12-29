@@ -4,7 +4,9 @@
   - SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 <resources>
-    <string name="login_intro">Einmal mit Nextcloud anmelden und alle Mailkonten sehen.</string>
+    <string name="login_title">Alle Mails, eine Anmeldung</string>
+    <string name="waiting_title">Weiter im Browser</string>
+    <string name="login_intro">Alle Konten aus Nextcloud Mail erscheinen hier. Die Mail-Passwörter bleiben auf dem Server.</string>
     <string name="server_address">Serveradresse</string>
     <string name="sign_in">Anmelden</string>
     <string name="cancel">Abbrechen</string>

@@ -45,7 +45,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -127,13 +126,17 @@ private fun MessageList(state: UiState, onOpen: (InboxItem) -> Unit, onLoadMore:
         state.error != null -> stringResource(state.error)
         state.failedAccounts.isNotEmpty() ->
             stringResource(R.string.error_accounts, state.failedAccounts.joinToString { it.email })
-        state.loading || state.items.isNotEmpty() -> null
-        state.accounts.isEmpty() -> stringResource(R.string.no_accounts)
-        else -> stringResource(R.string.empty_folder)
+        else -> null
     }
     LazyColumn(Modifier.fillMaxSize()) {
         if (notice != null) {
             item { Text(notice, Modifier.fillMaxWidth().padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        }
+        if (notice == null && !state.loading && state.items.isEmpty()) {
+            item {
+                val text = if (state.accounts.isEmpty()) R.string.no_accounts else R.string.empty_folder
+                EmptyState(Icons.Default.Email, stringResource(text))
+            }
         }
         items(state.items, key = { it.message.id }) { item ->
             MessageRow(item, showAccount = state.folder == null, onClick = { onOpen(item) })
@@ -158,12 +161,7 @@ private fun MessageRow(item: InboxItem, showAccount: Boolean, onClick: () -> Uni
         modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Box(
-            Modifier.size(40.dp).clip(CircleShape).background(accountColor(item.account.id)),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(sender.take(1).uppercase(), color = Color.White, style = MaterialTheme.typography.titleMedium)
-        }
+        Avatar(sender, accountTone(item.account.id))
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(sender, Modifier.weight(1f), fontWeight = weight, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -186,7 +184,7 @@ private fun MessageRow(item: InboxItem, showAccount: Boolean, onClick: () -> Uni
                 Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, color = muted)
             }
             if (showAccount) {
-                Text(item.account.email, style = MaterialTheme.typography.labelSmall, color = accountColor(item.account.id))
+                Text(item.account.email, style = MaterialTheme.typography.labelSmall, color = accountTone(item.account.id).content)
             }
         }
     }
@@ -210,7 +208,7 @@ private fun FolderDrawer(state: UiState, onSelect: (Folder?) -> Unit, onSignOut:
                     entry.account.email,
                     Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                     style = MaterialTheme.typography.titleSmall,
-                    color = accountColor(entry.account.id),
+                    color = accountTone(entry.account.id).content,
                 )
                 entry.mailboxes.forEach { mailbox ->
                     NavigationDrawerItem(
@@ -261,7 +259,3 @@ private fun shortDate(seconds: Long): String {
     val flags = if (DateUtils.isToday(millis)) DateUtils.FORMAT_SHOW_TIME else DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_ABBREV_ALL
     return DateUtils.formatDateTime(LocalContext.current, millis, flags)
 }
-
-private val ACCOUNT_COLORS = listOf(0xFF1A73E8, 0xFFC5221F, 0xFF188038, 0xFF9334E6, 0xFFB06000, 0xFF007B83).map { Color(it) }
-
-private fun accountColor(accountId: Int) = ACCOUNT_COLORS[accountId.mod(ACCOUNT_COLORS.size)]
