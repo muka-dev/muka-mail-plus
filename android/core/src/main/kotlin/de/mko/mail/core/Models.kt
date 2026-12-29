@@ -46,10 +46,24 @@ data class Message(
     val flags: Flags = Flags(),
     val from: List<Address> = emptyList(),
     val previewText: String? = null,
+    val inReplyTo: String? = null,
 )
 
 @Serializable
 data class MessageBody(
     @SerialName("body") val html: String = "",
     val hasHtmlBody: Boolean = false,
+    val signature: String? = null,
+    val messageId: String? = null,
+    val mailboxId: Int = 0,
+    val subject: String? = null,
+    @SerialName("dateInt") val sentAt: Long = 0,
+    val from: List<Address> = emptyList(),
+    val replyTo: List<Address> = emptyList(),
+    val to: List<Address> = emptyList(),
+    val cc: List<Address> = emptyList(),
+    val bcc: List<Address> = emptyList(),
+    val attachments: List<Attachment> = emptyList(),
+    val inlineAttachments: List<Attachment> = emptyList(),
+    val scheduling: List<CalendarPart> = emptyList(),
 )

@@ -4,12 +4,19 @@
  */
 package de.mko.mail.core
 
+import java.io.InputStream
+import java.io.OutputStream
 import kotlinx.serialization.Serializable
 import okhttp3.HttpUrl
 import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MediaType.Companion.toMediaTypeOrNull
+import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
+import okio.BufferedSink
+import okio.source
 
 class MailApi(private val http: OkHttpClient, private val credentials: Credentials) {
     suspend fun accounts(): List<Account> = decode(get(url("accounts").build()))
@@ -38,6 +45,48 @@ class MailApi(private val http: OkHttpClient, private val credentials: Credentia
     suspend fun markSeen(messageId: Int) {
         send("PUT", url("messages/$messageId/flags").build(), """{"flags":{"seen":true}}""")
     }
+
+    suspend fun download(messageId: Int, attachmentId: String, target: OutputStream) {
+        val request = Request.Builder().url(url("messages/$messageId/attachment/$attachmentId").build()).authenticate(credentials)
+        http.fetch(request.build()) { it.byteStream().copyTo(target) }
+    }
+
+    suspend fun upload(accountId: Int, name: String, mime: String, open: () -> InputStream): DraftAttachment {
+        val file = object : RequestBody() {
+            override fun contentType() = mime.toMediaTypeOrNull()
+
+            override fun writeTo(sink: BufferedSink) {
+                open().source().use(sink::writeAll)
+            }
+        }
+        val body = MultipartBody.Builder().setType(MultipartBody.FORM)
+            .addFormDataPart("accountId", "$accountId")
+            .addFormDataPart("attachment", name, file)
+            .build()
+        val request = Request.Builder().url(url("attachments").build()).authenticate(credentials).post(body).build()
+        return decode<LocalAttachment>(http.fetch(request)).toDraftAttachment()
+    }
+
+    internal suspend fun createDraft(draft: Draft): StoredDraft =
+        decode<Envelope<StoredDraft>>(send("POST", url("drafts").build(), draft.toRequest(draft.replaces))).data
+
+    internal suspend fun updateDraft(id: Int, draft: Draft): StoredDraft =
+        decode<Envelope<StoredDraft>>(send("PUT", url("drafts/$id").build(), draft.toRequest(draftId = null))).data
+
+    internal suspend fun moveDraft(id: Int) {
+        send("POST", url("drafts/move/$id").build(), "{}")
+    }
+
+    internal suspend fun queueDraft(id: Int, sendAt: Long) {
+        send("POST", url("outbox/from-draft/$id").build(), """{"sendAt":$sendAt}""")
+    }
+
+    internal suspend fun sendQueued(id: Int) {
+        send("POST", url("outbox/$id").build(), "{}")
+    }
+
+    internal suspend fun queued(id: Int): QueuedMessage =
+        decode<Envelope<QueuedMessage>>(get(url("outbox/$id").build())).data
 
     private fun url(path: String): HttpUrl.Builder = credentials.resolve("index.php/apps/mail/api/$path")
 
