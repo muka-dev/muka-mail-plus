@@ -59,6 +59,7 @@ dependencies {
     implementation(libs.compose.icons)
     implementation(libs.room.runtime)
     ksp(libs.room.compiler)
+    implementation(libs.work.runtime)
     debugImplementation(libs.compose.ui.test.manifest)
     androidTestImplementation(platform(libs.compose.bom))
     androidTestImplementation(libs.compose.ui.test)
