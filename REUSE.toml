@@ -214,3 +214,9 @@ path = ["android/gradlew", "android/gradlew.bat", "android/gradle/wrapper/**"]
 precedence = "aggregate"
 SPDX-FileCopyrightText = "2015-2026 Gradle, Inc. and the original authors"
 SPDX-License-Identifier = "Apache-2.0"
+
+[[annotations]]
+path = "android/app/src/main/res/font/familjen_grotesk.ttf"
+precedence = "aggregate"
+SPDX-FileCopyrightText = "2021 The Familjen Grotesk Project Authors"
+SPDX-License-Identifier = "OFL-1.1"
