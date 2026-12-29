@@ -5,7 +5,9 @@
 -->
 <resources>
     <string name="app_name" translatable="false">Muka Mail</string>
-    <string name="login_intro">Sign in once with Nextcloud and see all your mail accounts.</string>
+    <string name="login_title">All mail, one sign-in</string>
+    <string name="waiting_title">Continue in the browser</string>
+    <string name="login_intro">Every account from Nextcloud Mail appears here. Mail passwords stay on the server.</string>
     <string name="server_address">Server address</string>
     <string name="sign_in">Sign in</string>
     <string name="cancel">Cancel</string>
