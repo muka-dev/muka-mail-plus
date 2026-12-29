@@ -8,7 +8,9 @@ import java.io.IOException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.serialization.Serializable
 
+@Serializable
 data class AccountFolders(val account: Account, val mailboxes: List<Mailbox>, val failed: Boolean = false)
 
 data class InboxItem(val account: Account, val message: Message)
