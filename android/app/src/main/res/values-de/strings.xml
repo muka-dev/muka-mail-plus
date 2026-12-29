@@ -91,7 +91,6 @@
     <string name="zugkraft_sends_only_this">Nur das hier geht an Zugkraft, keine Anhänge.</string>
     <string name="zugkraft_confirm">Übernehmen</string>
     <string name="zugkraft_error_take_over">Übernehmen hat nicht geklappt. Bitte erneut versuchen.</string>
-    <string name="close">Schließen</string>
     <string name="all_accounts">Alle</string>
     <string name="digest_all_read">Alles gelesen</string>
     <string name="digest_unread_from_two">%1$d ungelesene Mails, zuletzt von %2$s und %3$s</string>

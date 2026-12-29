@@ -92,7 +92,6 @@
     <string name="zugkraft_sends_only_this">Only this is sent to Zugkraft, no attachments.</string>
     <string name="zugkraft_confirm">Add</string>
     <string name="zugkraft_error_take_over">Could not be added. Please try again.</string>
-    <string name="close">Close</string>
     <string name="all_accounts">All</string>
     <string name="digest_all_read">All read</string>
     <string name="digest_unread_from_two">%1$d unread mails, latest from %2$s and %3$s</string>
