@@ -67,4 +67,5 @@
     <string name="error_attachment">Der Anhang konnte nicht geladen werden.</string>
     <string name="error_no_viewer">Keine App kann diese Datei öffnen. Sie lässt sich aber speichern.</string>
     <string name="from">Von</string>
+    <string name="new_mail">Neue Mail</string>
 </resources>

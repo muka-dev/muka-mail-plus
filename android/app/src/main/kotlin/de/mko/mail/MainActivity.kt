@@ -41,6 +41,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             AppTheme {
                 val state by viewModel.state.collectAsState()
+                NewMailAlerts(state.signedIn)
                 val reader = state.reader
                 val message by composer.state.collectAsState()
                 Notices()
@@ -144,6 +145,11 @@ class MainActivity : ComponentActivity() {
         true
     } catch (_: ActivityNotFoundException) {
         false
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        viewModel.refresh()
     }
 
     private fun openLink(url: String): Boolean = try {

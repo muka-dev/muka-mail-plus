@@ -68,3 +68,11 @@ data class MessageBody(
     val inlineAttachments: List<Attachment> = emptyList(),
     val scheduling: List<CalendarPart> = emptyList(),
 )
+
+@Serializable
+data class MailboxChanges(
+    @SerialName("newMessages") val added: List<Message> = emptyList(),
+    @SerialName("changedMessages") val changed: List<Message> = emptyList(),
+    @SerialName("vanishedMessages") val removedIds: List<Int> = emptyList(),
+    val syncedAt: Long? = null,
+)
