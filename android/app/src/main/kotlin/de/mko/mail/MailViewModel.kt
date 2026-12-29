@@ -18,6 +18,7 @@ import de.mko.mail.core.LoginSession
 import de.mko.mail.core.MailApi
 import de.mko.mail.core.MailRepository
 import de.mko.mail.core.Mailbox
+import de.mko.mail.core.isOffline
 import de.mko.mail.core.parseServerUrl
 import de.mko.mail.core.toDocument
 import java.io.IOException
@@ -44,6 +45,7 @@ data class UiState(
     val loading: Boolean = false,
     val canLoadMore: Boolean = false,
     val failedAccounts: List<Account> = emptyList(),
+    val offline: Boolean = false,
     @StringRes val error: Int? = null,
     val reader: Reader? = null,
 )
@@ -52,6 +54,7 @@ class MailViewModel(application: Application) : AndroidViewModel(application) {
     private val http = OkHttpClient.Builder().readTimeout(READ_TIMEOUT_SECONDS, TimeUnit.SECONDS).build()
     private val loginFlow = LoginFlow(http, application.getString(R.string.app_name))
     private val store = CredentialStore(application)
+    private val cache = RoomMailCache(MailDatabase.get(application))
     private var credentials: Credentials? = store.load()
     private var loginJob: Job? = null
     private var listJob: Job? = null
@@ -61,7 +64,7 @@ class MailViewModel(application: Application) : AndroidViewModel(application) {
     val state = mutableState.asStateFlow()
 
     init {
-        if (credentials != null) refresh()
+        if (credentials != null) refresh() else viewModelScope.launch { cache.clear() }
     }
 
     fun signIn(address: String, openBrowser: (String) -> Boolean) {
@@ -77,6 +80,7 @@ class MailViewModel(application: Application) : AndroidViewModel(application) {
             if (!openBrowser(session.loginUrl.toString())) return@launch showLoginError(R.string.error_no_browser)
             val result = withTimeoutOrNull(LOGIN_TIMEOUT_MS) { awaitConfirmation(session) }
                 ?: return@launch showLoginError(R.string.error_login_expired)
+            cache.clear()
             store.save(result)
             credentials = result
             mutableState.value = UiState(signedIn = true)
@@ -107,18 +111,26 @@ class MailViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun refresh() = load { repository ->
+        val cached = repository.cachedFolders()
+        if (cached.isNotEmpty()) {
+            mutableState.update { it.copy(accounts = cached) }
+            showMessages(repository, cached, refresh = false)
+        }
         val folders = repository.folders()
-        mutableState.update { it.copy(accounts = folders) }
+        mutableState.update { it.copy(accounts = folders, offline = false) }
+        if (cached.isEmpty()) showMessages(repository, folders, refresh = false)
+        showMessages(repository, folders, refresh = true)
+    }
+
+    private suspend fun showMessages(repository: MailRepository, folders: List<AccountFolders>, refresh: Boolean) {
         val folder = state.value.folder
-        for (sync in listOf(false, true)) {
-            if (folder == null) {
-                val page = repository.unifiedInbox(folders, refresh = sync)
-                mutableState.update { it.copy(items = page.items, failedAccounts = page.failedAccounts) }
-            } else {
-                val items = repository.page(folder.account, folder.mailbox, refresh = sync)
-                mutableState.update {
-                    it.copy(items = items, canLoadMore = items.size == MailRepository.PAGE_SIZE, failedAccounts = emptyList())
-                }
+        if (folder == null) {
+            val page = repository.unifiedInbox(folders, refresh)
+            mutableState.update { it.copy(items = page.items, failedAccounts = page.failedAccounts) }
+        } else {
+            val items = repository.page(folder.account, folder.mailbox, refresh)
+            mutableState.update {
+                it.copy(items = items, canLoadMore = items.size == MailRepository.PAGE_SIZE, failedAccounts = emptyList())
             }
         }
     }
@@ -133,15 +145,15 @@ class MailViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun open(item: InboxItem) {
-        val api = MailApi(http, credentials ?: return)
+        val repository = repository() ?: return
         mutableState.update { it.copy(reader = Reader(item)) }
         readerJob?.cancel()
         readerJob = viewModelScope.launch {
             try {
-                val document = api.body(item.message.id).toDocument()
+                val document = repository.body(item.message.id).toDocument()
                 mutableState.update { it.copy(reader = Reader(item, document)) }
                 if (!item.message.flags.seen) {
-                    api.markSeen(item.message.id)
+                    repository.markSeen(item.message)
                     showAsSeen(item)
                 }
             } catch (e: IOException) {
@@ -167,7 +179,7 @@ class MailViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun load(block: suspend (MailRepository) -> Unit) {
-        val repository = MailRepository(MailApi(http, credentials ?: return))
+        val repository = repository() ?: return
         listJob?.cancel()
         mutableState.update { it.copy(loading = true, error = null) }
         listJob = viewModelScope.launch {
@@ -176,10 +188,19 @@ class MailViewModel(application: Application) : AndroidViewModel(application) {
                 mutableState.update { it.copy(loading = false) }
             } catch (e: IOException) {
                 if (isSignedOut(e)) return@launch endSession(R.string.error_signed_out)
-                mutableState.update { it.copy(loading = false, error = R.string.error_loading) }
+                mutableState.update { it.afterFailedLoad(offline = e.isOffline()) }
             }
         }
     }
+
+    private fun UiState.afterFailedLoad(offline: Boolean) = copy(
+        loading = false,
+        offline = offline,
+        failedAccounts = if (offline) emptyList() else failedAccounts,
+        error = if (offline && items.isNotEmpty()) null else R.string.error_loading,
+    )
+
+    private fun repository() = credentials?.let { MailRepository(MailApi(http, it), cache) }
 
     private fun showAsSeen(item: InboxItem) = mutableState.update { current ->
         val message = item.message
@@ -204,6 +225,7 @@ class MailViewModel(application: Application) : AndroidViewModel(application) {
         credentials = null
         listJob?.cancel()
         readerJob?.cancel()
+        viewModelScope.launch { cache.clear() }
         mutableState.value = UiState(signedIn = false, error = error)
     }
 
