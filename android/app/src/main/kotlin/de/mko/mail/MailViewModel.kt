@@ -5,6 +5,7 @@
 package de.mko.mail
 
 import android.app.Application
+import android.net.ConnectivityManager
 import androidx.annotation.StringRes
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -55,10 +56,12 @@ class MailViewModel(application: Application) : AndroidViewModel(application) {
     private val loginFlow = LoginFlow(http, application.getString(R.string.app_name))
     private val store = CredentialStore(application)
     private val cache = RoomMailCache(MailDatabase.get(application))
+    private val connectivity = application.getSystemService(ConnectivityManager::class.java)
     private var credentials: Credentials? = store.load()
     private var loginJob: Job? = null
     private var listJob: Job? = null
     private var readerJob: Job? = null
+    private var prefetchJob: Job? = null
 
     private val mutableState = MutableStateFlow(UiState(signedIn = credentials != null))
     val state = mutableState.asStateFlow()
@@ -120,6 +123,19 @@ class MailViewModel(application: Application) : AndroidViewModel(application) {
         mutableState.update { it.copy(accounts = folders, offline = false) }
         if (cached.isEmpty()) showMessages(repository, folders, refresh = false)
         showMessages(repository, folders, refresh = true)
+        prefetch(repository, folders)
+    }
+
+    private fun prefetch(repository: MailRepository, folders: List<AccountFolders>) {
+        if (connectivity.isActiveNetworkMetered) return
+        prefetchJob?.cancel()
+        prefetchJob = viewModelScope.launch {
+            try {
+                repository.prefetchBodies(folders)
+            } catch (_: IOException) {
+                // The next refresh continues with the missing messages and reports problems.
+            }
+        }
     }
 
     private suspend fun showMessages(repository: MailRepository, folders: List<AccountFolders>, refresh: Boolean) {
@@ -225,6 +241,7 @@ class MailViewModel(application: Application) : AndroidViewModel(application) {
         credentials = null
         listJob?.cancel()
         readerJob?.cancel()
+        prefetchJob?.cancel()
         viewModelScope.launch { cache.clear() }
         mutableState.value = UiState(signedIn = false, error = error)
     }

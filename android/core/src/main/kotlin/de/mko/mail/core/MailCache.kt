@@ -31,6 +31,9 @@ interface MailCache {
     /** Keeps the body only if its message is cached and [MAX_BODY_CHARS] is not exceeded. */
     suspend fun saveBody(messageId: Int, body: MessageBody)
 
+    /** Those of the [newest] messages whose body was never saved, not even to find it too large. */
+    suspend fun idsWithoutBody(mailboxId: Int, newest: Int): List<Int>
+
     suspend fun clear()
 
     companion object {

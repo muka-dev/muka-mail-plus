@@ -75,6 +75,18 @@ class MailRepository(private val api: MailApi, private val cache: MailCache = Me
     suspend fun body(messageId: Int): MessageBody =
         cache.body(messageId) ?: api.body(messageId).also { cache.saveBody(messageId, it) }
 
+    suspend fun prefetchBodies(folders: List<AccountFolders>) {
+        for (inbox in folders.flatMap { it.mailboxes }.filter { it.isInbox }) {
+            for (id in cache.idsWithoutBody(inbox.id, PREFETCHED_PER_INBOX)) {
+                try {
+                    body(id)
+                } catch (e: HttpException) {
+                    e.rethrowIfSignedOut()
+                }
+            }
+        }
+    }
+
     suspend fun markSeen(message: Message) {
         api.markSeen(message.id)
         cache.saveMessages(listOf(message.copy(flags = message.flags.copy(seen = true))))
@@ -126,6 +138,7 @@ class MailRepository(private val api: MailApi, private val cache: MailCache = Me
 
     companion object {
         const val PAGE_SIZE = 50
+        const val PREFETCHED_PER_INBOX = 20
         const val UNAUTHORIZED = 401
         private const val NOT_CACHED = 400
 

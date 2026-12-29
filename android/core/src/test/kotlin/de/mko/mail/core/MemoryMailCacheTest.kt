@@ -120,6 +120,29 @@ class MemoryMailCacheTest {
         assertNull(cache.body(1))
     }
 
+    @Test
+    fun namesNewMessagesWithoutABodyOnlyOnce() = runBlocking {
+        cache.saveMessages((1..5).map { message(it, it.toLong()) })
+
+        cache.saveBody(5, MessageBody("five"))
+        cache.saveBody(4, MessageBody("x".repeat(MailCache.MAX_BODY_CHARS + 1)))
+
+        assertEquals(listOf(3, 2), cache.idsWithoutBody(11, newest = 4))
+        assertNull(cache.body(4))
+    }
+
+    @Test
+    fun doesNotAskAgainForBodiesDroppedForSpace() = runBlocking {
+        val size = MailCache.MAX_BODY_CHARS / 2
+        val count = (MailCache.MAX_TOTAL_BODY_CHARS / size).toInt() + 1
+        cache.saveMessages((1..count).map { message(it, it.toLong()) })
+
+        for (id in 1..count) cache.saveBody(id, MessageBody("x".repeat(size)))
+
+        assertNull(cache.body(1))
+        assertEquals(emptyList<Int>(), cache.idsWithoutBody(11, newest = count))
+    }
+
     private fun ids(messages: List<Message>) = messages.map { it.id }
 
     private fun message(id: Int, sentAt: Long, mailboxId: Int = 11, seen: Boolean = false) =
