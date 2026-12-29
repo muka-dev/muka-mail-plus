@@ -31,8 +31,9 @@ class MailApi(private val http: OkHttpClient, private val credentials: Credentia
 
     suspend fun body(messageId: Int): MessageBody = decode(get(url("messages/$messageId/body").build()))
 
-    suspend fun sync(mailboxId: Int) {
-        send("POST", url("mailboxes/$mailboxId/sync").build(), """{"ids":[],"init":true}""")
+    suspend fun sync(mailboxId: Int, knownIds: List<Int> = emptyList(), changedSince: Long? = null): MailboxChanges {
+        val request = json.encodeToString(SyncRequest(knownIds, init = true, changedSince))
+        return decode(send("POST", url("mailboxes/$mailboxId/sync").build(), request))
     }
 
     suspend fun markSeen(messageId: Int) {
@@ -49,6 +50,9 @@ class MailApi(private val http: OkHttpClient, private val credentials: Credentia
 
     @Serializable
     private class MailboxesResponse(val mailboxes: List<Mailbox>)
+
+    @Serializable
+    private class SyncRequest(val ids: List<Int>, val init: Boolean, val changedSince: Long? = null)
 
     private companion object {
         val JSON = "application/json".toMediaType()
