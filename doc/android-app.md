@@ -9,7 +9,7 @@
 - Sign in once with a Nextcloud user, then see every account set up in Nextcloud Mail.
 - IMAP and SMTP passwords stay on the server. The app never asks for or receives them.
 - Prototype scope: accounts, folders, unified inbox, reading, marking as read.
-- Not in the prototype: composing, offline cache, push, attachments, search.
+- Not in the prototype: composing, offline cache, attachments, search.
 
 ## Overview
 
@@ -50,6 +50,7 @@ the CSRF token. No cookies are stored.
 | Message list | `GET /api/messages?mailboxId=&limit=&cursor=&view=singleton` |
 | Refresh from IMAP | `POST /api/mailboxes/{id}/sync` with `init: true` |
 | Message body | `GET /api/messages/{id}/body` |
+| Changes since the last check | `POST /api/mailboxes/{id}/sync` with known `ids` and `changedSince` |
 | Mark as read | `PUT /api/messages/{id}/flags` |
 
 These are the web client's internal routes, not a stable public API. The parser ignores unknown
@@ -66,6 +67,21 @@ fields, and a change in these routes needs a matching change in `:core`.
 The server sanitizes the HTML. The app still renders it in a WebView without JavaScript, file access
 or network access, so remote images cannot track the reader.
 
+## New mail notifications
+
+- A background job asks every inbox for changes, at most every 15 minutes (the shortest interval
+  Android allows) and only with a network connection.
+- It sends the ids it knows and the time of the last check, so the answer holds only new messages.
+- The phone talks to Nextcloud only. No push relay or Google service learns about new mail.
+- The lock screen shows "New mail" without sender and subject.
+- Turning the notifications off in the Android settings also stops the requests.
+- A revoked app password stops the job, so it cannot trigger the server's brute force protection.
+
+Faster delivery is possible with web push in the Notifications app of Nextcloud 34 and a UnifiedPush
+distributor on the phone. It needs an opt-in in the Mail app that creates a notification per new
+message. The server itself only finds new mail when its own background job syncs, so web push alone
+does not make delivery instant.
+
 ## Trade-offs
 
 | Decision | Gain | Cost |
@@ -78,6 +94,6 @@ or network access, so remote images cannot track the reader.
 ## Revisit later
 
 - Offline cache with Room, once reading works in daily use.
-- Push through `notify_push` or UnifiedPush instead of refreshing by hand.
+- Web push through UnifiedPush, see above.
 - A server-side unified inbox endpoint for users with many accounts.
 - Composing through the outbox API.
