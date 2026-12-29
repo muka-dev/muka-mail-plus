@@ -208,3 +208,9 @@ path = ["tests/docker-env/**", "doc/fork-upgrade.md"]
 precedence = "aggregate"
 SPDX-FileCopyrightText = "2026 Nextcloud GmbH and Nextcloud contributors"
 SPDX-License-Identifier = "AGPL-3.0-or-later"
+
+[[annotations]]
+path = ["android/gradlew", "android/gradlew.bat", "android/gradle/wrapper/**"]
+precedence = "aggregate"
+SPDX-FileCopyrightText = "2015-2026 Gradle, Inc. and the original authors"
+SPDX-License-Identifier = "Apache-2.0"
