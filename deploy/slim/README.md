@@ -15,14 +15,16 @@ Eigene, kleine Nextcloud-Instanz, in der nur die Mail-App des Forks läuft. Geda
 | `cron` | wie `app` | Hintergrundjobs alle 5 Minuten (Mail-Sync, Aufräumen) |
 | `db` | `postgres:17-alpine` | Datenbank. PostgreSQL statt SQLite (Mail schreibt viel und parallel) und statt MariaDB (geringerer Speicherbedarf bei gleicher Robustheit, saubere Transaktionen) |
 | `redis` | `redis:7-alpine` | Datei-Locking und Cache, auf 64 MB begrenzt |
-| `caddy` | `caddy:2-alpine` | TLS (Let's Encrypt automatisch), HSTS, Weiterleitung |
+
+TLS, HSTS und Weiterleitungen übernimmt ein vorhandener Reverse Proxy (siehe unten), der Stack öffnet selbst keine Ports.
 
 Beim Start deaktiviert `hooks/10-slim.sh` nicht benötigte Standard-Apps (Dashboard, Photos, Teilen, Papierkorb,
 Versionen u. a.), aktiviert `mail` und `twofactor_totp`, stellt Cron ein und leert das Willkommens-Verzeichnis.
 
 ## Einrichtung
 
-Voraussetzungen: Linux-Server mit Docker + Compose, DNS-A-Record für die Domain, Ports 80/443 offen.
+Voraussetzungen: Linux-Server mit Docker + Compose, DNS-A-Record für die Domain, ein Reverse Proxy mit TLS
+(z. B. der Platform-Caddy).
 
 ```bash
 cd deploy/slim
@@ -89,41 +91,18 @@ Wiederherstellung: Container stoppen, `data/html/config` und `data/html/data` au
 `docker compose exec -T db pg_restore -U nextcloud -d nextcloud --clean --if-exists < db-….dump` einspielen, starten.
 (Dieser Weg ist nicht getestet, nur die Erzeugung der Sicherung.)
 
-## Hinter einem vorhandenen Proxy
+## Reverse Proxy
 
-Wenn auf dem Server schon ein Caddy läuft, der TLS übernimmt (z. B. der Platform-Caddy im Netz `proxy`), entfällt der
-Caddy dieses Stacks. Die Instanz hängt dann nur im Netz `proxy` und wird von dort angesprochen.
+Der Proxy hängt sich in das Netz `slim_internal` dieses Stacks und spricht die Instanz über `slim-app-1:80` an. Dieser
+Stack muss deshalb zuerst laufen. `TRUSTED_PROXIES` enthält das Subnetz von `slim_internal` bereits.
 
-`docker-compose.override.yml` neben die `docker-compose.yml` legen:
-
-```yaml
-services:
-  caddy:
-    profiles: [standalone]
-  app:
-    environment:
-      TRUSTED_PROXIES: 172.21.0.0/16
-    networks:
-      internal: {}
-      proxy:
-        aliases: [mail-slim-app]
-networks:
-  proxy:
-    external: true
-```
-
-Starten wie gewohnt mit `docker compose up -d`. Der Caddy dieses Stacks startet nicht mehr, weil das Profil
-`standalone` nicht aktiv ist. `TRUSTED_PROXIES` muss das Subnetz des Netzes `proxy` enthalten, sonst zeigt Nextcloud
-die Client-IPs des Proxys an und Brute-Force-Schutz wirkt auf den Proxy statt auf Nutzer. Das Subnetz steht mit
-`docker network inspect proxy` unter `IPAM`.
-
-Der passende Block für den Platform-Caddy steht in `muka-dev/service-provider-platform`, Datei `Caddyfile`, Eintrag
-`mail.m-ko.de`: TLS, HSTS, CardDAV/CalDAV-Redirect, 512 MB Request-Limit und `reverse_proxy mail-slim-app:80`.
+Für den Platform-Caddy steht der Block in `muka-dev/service-provider-platform`, Datei `caddy/Caddyfile`, Eintrag
+`mail.m-ko.de`: TLS, HSTS, CardDAV/CalDAV-Redirect, 512 MB Request-Limit und `reverse_proxy slim-app-1:80`.
 `NC_DOMAIN` in `.env` muss zur Domain dieses Blocks passen.
 
 ## Ressourcen
 
-Gemessen im Leerlauf mit Mail-App: app ca. 280 MB, db ca. 50 MB, caddy ca. 15 MB, redis ca. 5 MB, cron ca. 2 MB, zusammen unter
+Gemessen im Leerlauf mit Mail-App: app ca. 280 MB, db ca. 50 MB, redis ca. 5 MB, cron ca. 2 MB, zusammen unter
 400 MB. Unter Last (Synchronisation großer Postfächer) sind 1 bis 1,5 GB für `app` realistisch. Ein Server mit 2 vCPU und 4 GB RAM
 (Hetzner CX22/CX23) reicht für einen Nutzer; 40 GB Platte genügen, solange Mail-Anhänge nicht lokal gespeichert werden
 (der Cache liegt in der Datenbank).
@@ -131,11 +110,6 @@ Gemessen im Leerlauf mit Mail-App: app ca. 280 MB, db ca. 50 MB, caddy ca. 15 MB
 ## Sicherheit
 
 - Alle Passwörter nur in `.env` (nicht im Git, steht in `.gitignore`).
-- Nur Caddy öffnet Ports; Datenbank und Redis sind nur im internen Docker-Netz erreichbar.
-- Keine Registrierung, Brute-Force-Schutz von Nextcloud ist aktiv, HSTS gesetzt.
+- Der Stack öffnet keine Ports; Nextcloud, Datenbank und Redis sind nur im Docker-Netz `slim_internal` erreichbar.
+- Keine Registrierung, Brute-Force-Schutz von Nextcloud ist aktiv, HSTS setzt der Proxy.
 - Server-Firewall: nur 22 (besser nur per Schlüssel), 80 und 443.
-
-## Lokaler Test ohne Domain
-
-In `.env` `NC_DOMAIN=localhost`, `HTTPS_BIND=127.0.0.1:8443`, `HTTP_BIND=127.0.0.1:8080` setzen. Caddy nutzt dann ein internes
-Zertifikat, `curl -k https://localhost:8443` funktioniert.
