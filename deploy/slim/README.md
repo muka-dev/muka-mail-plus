@@ -98,6 +98,7 @@ Wiederherstellung: Container stoppen, `data/html/config` und `data/html/data` au
 
 Der Proxy hängt sich in das Netz `slim_internal` dieses Stacks und spricht die Instanz über `slim-app-1:80` an. Dieser
 Stack muss deshalb zuerst laufen. `TRUSTED_PROXIES` enthält das Subnetz von `slim_internal` bereits.
+Ist das Subnetz auf dem Server schon belegt, in `.env` ein anderes als `NC_SUBNET` setzen, nicht in der Compose-Datei.
 
 Für den Platform-Caddy steht der Block in `muka-dev/service-provider-platform`, Datei `caddy/Caddyfile`, Eintrag
 `mail.m-ko.de`: TLS, HSTS, CardDAV/CalDAV-Redirect, 512 MB Request-Limit und `reverse_proxy slim-app-1:80`.
