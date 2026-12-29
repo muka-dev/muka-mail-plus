@@ -22,6 +22,16 @@ data class Draft(
     val content get() = if (quote == null) text else "<p>${text.escapeHtml().replace("\n", "<br>")}</p>$quote"
 }
 
+fun newDraft(account: Account) = Draft(account, text = account.signatureBlock)
+
+fun Draft.from(sender: Account): Draft {
+    val old = account.signatureBlock
+    return copy(account = sender, text = if (text.endsWith(old)) text.removeSuffix(old) + sender.signatureBlock else text)
+}
+
+private val Account.signatureBlock: String
+    get() = signature?.htmlToText()?.ifEmpty { null }?.let { "\n\n-- \n$it" }.orEmpty()
+
 fun MessageBody.toReply(account: Account, all: Boolean, quoteHeader: String): Draft {
     val sender = replyTo.ifEmpty { from }
     val others = sender.withoutOwn(account)
@@ -35,6 +45,7 @@ fun MessageBody.toReply(account: Account, all: Boolean, quoteHeader: String): Dr
         to = recipients,
         cc = if (all) cc.withoutOwn(account).filterNot { it.email?.lowercase() in known } else emptyList(),
         subject = prefixedSubject("Re", REPLY_PREFIXES),
+        text = account.signatureBlock,
         quote = quote(quoteHeader),
         attachments = inlineImages(),
         inReplyTo = messageId,
@@ -44,6 +55,7 @@ fun MessageBody.toReply(account: Account, all: Boolean, quoteHeader: String): Dr
 fun MessageBody.toForward(account: Account, quoteHeader: String) = Draft(
     account = account,
     subject = prefixedSubject("Fwd", FORWARD_PREFIXES),
+    text = account.signatureBlock,
     quote = quote(quoteHeader),
     attachments = files() + inlineImages(),
 )

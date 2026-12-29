@@ -160,6 +160,30 @@ class DraftTest {
         assertEquals("Hi you\n\nä €\n\n- one\n- two", "<h1>Hi\n  you</h1><p>&#228;&nbsp;&#x20ac;</p><ul><li>one</li><li>two</li></ul>".htmlToText())
     }
 
+    @Test
+    fun startsWithTheSignatureOfTheAccount() {
+        val signed = me.copy(signature = "<p>Me<br>Example Ltd</p>")
+
+        assertEquals("\n\n-- \nMe\nExample Ltd", newDraft(signed).text)
+        assertEquals(newDraft(signed).text, body().toReply(signed, all = false, quoteHeader = "").text)
+        assertEquals(newDraft(signed).text, body().toForward(signed, quoteHeader = "").text)
+        assertEquals("", newDraft(me.copy(signature = "<p></p>")).text)
+    }
+
+    @Test
+    fun changingTheSenderChangesOnlyTheSignature() {
+        val signed = me.copy(signature = "Me")
+        val other = Account(8, "Other", "other@example.org", signature = "Other")
+
+        val changed = newDraft(signed).copy(text = "Hello\n\n-- \nMe").from(other)
+
+        assertEquals("Hello\n\n-- \nOther", changed.text)
+        assertEquals(other, changed.account)
+        assertEquals(signed, changed.origin)
+        assertEquals("Hello\n\n-- \nOther", newDraft(me).copy(text = "Hello").from(other).text)
+        assertEquals("My own ending", newDraft(signed).copy(text = "My own ending").from(other).text)
+    }
+
     private fun body() = MessageBody(
         html = "<p>Hi</p>",
         hasHtmlBody = true,

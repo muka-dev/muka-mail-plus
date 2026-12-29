@@ -12,6 +12,7 @@ data class Account(
     val id: Int,
     val name: String?,
     @SerialName("emailAddress") val email: String,
+    val signature: String? = null,
 )
 
 @Serializable
