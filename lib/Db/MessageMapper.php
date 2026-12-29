@@ -327,23 +327,28 @@ class MessageMapper extends QBMapper {
 	}
 
 	/**
-	 * @param int[] $uids
+	 * @param int[] $uids can be far more than the mailbox has messages, e.g. every unused UID
 	 *
 	 * @return int[] those of the given UIDs that are stored for the mailbox
 	 */
 	public function findStoredUids(Mailbox $mailbox, array $uids): array {
+		if ($uids === []) {
+			return [];
+		}
+		if (count($uids) > self::MAX_IN_PARAMETERS) {
+			$givenUids = array_flip($uids);
+			return array_values(array_filter($this->findAllUids($mailbox), static fn (int $uid): bool => isset($givenUids[$uid])));
+		}
+
 		$query = $this->db->getQueryBuilder();
 		$query->select('uid')
 			->from($this->getTableName())
 			->where(
 				$query->expr()->eq('mailbox_id', $query->createNamedParameter($mailbox->getId(), IQueryBuilder::PARAM_INT), IQueryBuilder::PARAM_INT),
-				$query->expr()->in('uid', $query->createParameter('uids'), IQueryBuilder::PARAM_INT_ARRAY)
+				$query->expr()->in('uid', $query->createNamedParameter($uids, IQueryBuilder::PARAM_INT_ARRAY), IQueryBuilder::PARAM_INT_ARRAY)
 			);
 
-		return array_flat_map(function (array $chunk) use ($query) {
-			$query->setParameter('uids', $chunk, IQueryBuilder::PARAM_INT_ARRAY);
-			return $this->findUids($query);
-		}, array_chunk($uids, self::MAX_IN_PARAMETERS));
+		return $this->findUids($query);
 	}
 
 	/**

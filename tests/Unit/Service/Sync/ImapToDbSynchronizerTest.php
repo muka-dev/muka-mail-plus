@@ -479,6 +479,24 @@ final class ImapToDbSynchronizerTest extends TestCase {
 		);
 	}
 
+	public function testPartialSyncWithQresyncDoesNotReadTheStoredUids(): void {
+		[$account, $mailbox, $client] = $this->createPartialSyncFixture(qresync: true);
+		$this->mockImapSync([], [], hasQresync: true);
+		$this->dbMapper->expects($this->never())->method('findAllUids');
+
+		$this->synchronizer->sync($account, $client, $mailbox, $this->createStub(LoggerInterface::class));
+	}
+
+	public function testPartialSyncWithoutQresyncChecksTheStoredUids(): void {
+		[$account, $mailbox, $client] = $this->createPartialSyncFixture(storedUids: [5, 6]);
+		$this->imapSynchronizer->expects($this->exactly(3))
+			->method('sync')
+			->with($client, $this->callback(static fn (Request $request): bool => $request->getUids() === [5, 6]), false)
+			->willReturn([[], [], []]);
+
+		$this->synchronizer->sync($account, $client, $mailbox, $this->createStub(LoggerInterface::class));
+	}
+
 	public function testPartialSyncFetchesNewMessagesInAscendingChunks(): void {
 		[$account, $mailbox, $client] = $this->createPartialSyncFixture(storedUids: range(1, 100));
 		$chunkSize = ImapToDbSynchronizer::SYNC_CHUNK_SIZE;
@@ -836,7 +854,7 @@ final class ImapToDbSynchronizerTest extends TestCase {
 	}
 
 	public function testPartialSyncRefreshesTheLocksBeforeDeletingVanishedMessages(): void {
-		[$account, $mailbox, $client] = $this->createPartialSyncFixture();
+		[$account, $mailbox, $client] = $this->createPartialSyncFixture(storedUids: [5, 6]);
 		$this->mockImapSync([], [], vanishedUids: [5, 6]);
 		$steps = [];
 		$this->recordLockSteps($steps);
@@ -844,6 +862,46 @@ final class ImapToDbSynchronizerTest extends TestCase {
 		$this->synchronizer->sync($account, $client, $mailbox, $this->createStub(LoggerInterface::class));
 
 		$this->assertSame(['refresh', 'delete 5,6', 'finish'], $steps);
+	}
+
+	public function testPartialSyncDeletesOnlyStoredVanishedMessages(): void {
+		[$account, $mailbox, $client] = $this->createPartialSyncFixture(qresync: true, storedUids: [7]);
+		$vanishedUids = range(1, 2 * ImapToDbSynchronizer::SYNC_CHUNK_SIZE);
+		$this->mockImapSync([], [], hasQresync: true, vanishedUids: $vanishedUids);
+		$steps = [];
+		$this->recordLockSteps($steps);
+
+		$this->synchronizer->sync($account, $client, $mailbox, $this->createStub(LoggerInterface::class));
+
+		$this->assertSame(['refresh', 'delete 7', 'finish'], $steps);
+	}
+
+	/**
+	 * @dataProvider vanishedMessagesProvider
+	 */
+	public function testPartialSyncRebuildsThreadsOnlyIfAStoredMessageVanished(array $vanishedUids, int $storedAfterSelect, bool $expected): void {
+		[$account, $mailbox, $client] = $this->createPartialSyncFixture(qresync: true);
+		$this->mockImapSync([], [], hasQresync: true, vanishedUids: $vanishedUids);
+		$stored = 60;
+		$this->dbMapper->method('countByMailbox')->with($mailbox)->willReturnCallback(static function () use (&$stored): int {
+			return $stored;
+		});
+		$this->mailManager->method('isPermflagsEnabled')->willReturnCallback(static function () use (&$stored, $storedAfterSelect): bool {
+			$stored = $storedAfterSelect;
+			return true;
+		});
+
+		$rebuildThreads = $this->synchronizer->sync($account, $client, $mailbox, $this->createStub(LoggerInterface::class));
+
+		$this->assertSame($expected, $rebuildThreads);
+	}
+
+	public static function vanishedMessagesProvider(): array {
+		return [
+			'nothing vanished' => [[], 60, false],
+			'never stored or already deleted' => [[30, 101], 60, false],
+			'stored until this sync' => [[30, 101], 59, true],
+		];
 	}
 
 	public function testForcedSyncUsesAllLocksWhateverTheCriteria(): void {
@@ -1373,7 +1431,7 @@ final class ImapToDbSynchronizerTest extends TestCase {
 		$client = $this->createMock(Horde_Imap_Client_Socket::class);
 		$client->method('__get')->willReturnMap([['capability', $capability]]);
 		$this->recordSyncToken($client);
-		$this->dbMapper->method('findAllUids')->willReturn([]);
+		$this->dbMapper->method('findAllUids')->willReturn($storedUids);
 		$this->dbMapper->method('findStoredUids')
 			->willReturnCallback(static fn (Mailbox $mailbox, array $uids): array => array_intersect($uids, $storedUids));
 		return [$account, $mailbox, $client];
