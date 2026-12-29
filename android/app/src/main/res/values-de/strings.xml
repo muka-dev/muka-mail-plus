@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  - SPDX-FileCopyrightText: 2026 Nextcloud GmbH and Nextcloud contributors
+  - SPDX-License-Identifier: AGPL-3.0-or-later
+-->
+<resources>
+    <string name="login_intro">Einmal mit Nextcloud anmelden und alle Mailkonten sehen.</string>
+    <string name="server_address">Serveradresse</string>
+    <string name="sign_in">Anmelden</string>
+    <string name="cancel">Abbrechen</string>
+    <string name="waiting_for_browser">Anmeldung im Browser bestätigen und danach hierher zurückkehren.</string>
+    <string name="error_address">Bitte eine gültige Adresse mit https eingeben.</string>
+    <string name="error_login">Unter dieser Adresse antwortet kein Nextcloud-Server.</string>
+    <string name="error_login_expired">Die Anmeldung wurde nicht abgeschlossen. Bitte erneut versuchen.</string>
+    <string name="error_no_browser">Es ist kein Browser installiert.</string>
+    <string name="error_signed_out">Der Server hat die Sitzung beendet. Bitte erneut anmelden.</string>
+    <string name="error_loading">Mails konnten nicht geladen werden. Zum Wiederholen nach unten ziehen.</string>
+    <string name="error_accounts">Nicht aktualisiert: %1$s</string>
+    <string name="error_message">Diese Nachricht konnte nicht geladen werden.</string>
+    <string name="all_inboxes">Alle Posteingänge</string>
+    <string name="folder_inbox">Posteingang</string>
+    <string name="folder_sent">Gesendet</string>
+    <string name="folder_drafts">Entwürfe</string>
+    <string name="folder_trash">Papierkorb</string>
+    <string name="folder_junk">Spam</string>
+    <string name="folder_archive">Archiv</string>
+    <string name="empty_folder">Keine Nachrichten</string>
+    <string name="no_accounts">In Nextcloud Mail ist noch kein Konto eingerichtet.</string>
+    <string name="no_subject">(kein Betreff)</string>
+    <string name="unknown_sender">Unbekannter Absender</string>
+    <string name="load_more">Ältere Nachrichten laden</string>
+    <string name="open_menu">Ordnerliste öffnen</string>
+    <string name="back">Zurück</string>
+    <string name="sign_out">Abmelden</string>
+    <string name="unread">Ungelesen</string>
+</resources>

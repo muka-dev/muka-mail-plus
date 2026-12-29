@@ -29,4 +29,4 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "muka-mail"
-include(":core")
+include(":core", ":app")

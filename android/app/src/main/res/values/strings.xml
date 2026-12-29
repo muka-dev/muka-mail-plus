@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  - SPDX-FileCopyrightText: 2026 Nextcloud GmbH and Nextcloud contributors
+  - SPDX-License-Identifier: AGPL-3.0-or-later
+-->
+<resources>
+    <string name="app_name" translatable="false">Muka Mail</string>
+    <string name="login_intro">Sign in once with Nextcloud and see all your mail accounts.</string>
+    <string name="server_address">Server address</string>
+    <string name="sign_in">Sign in</string>
+    <string name="cancel">Cancel</string>
+    <string name="waiting_for_browser">Confirm the sign-in in your browser, then return here.</string>
+    <string name="error_address">Enter a valid address that starts with https.</string>
+    <string name="error_login">No Nextcloud server answers at this address.</string>
+    <string name="error_login_expired">The sign-in was not completed. Please try again.</string>
+    <string name="error_no_browser">No browser is installed.</string>
+    <string name="error_signed_out">The server ended the session. Please sign in again.</string>
+    <string name="error_loading">Could not load mail. Pull down to try again.</string>
+    <string name="error_accounts">Could not refresh: %1$s</string>
+    <string name="error_message">Could not load this message.</string>
+    <string name="all_inboxes">All inboxes</string>
+    <string name="folder_inbox">Inbox</string>
+    <string name="folder_sent">Sent</string>
+    <string name="folder_drafts">Drafts</string>
+    <string name="folder_trash">Trash</string>
+    <string name="folder_junk">Junk</string>
+    <string name="folder_archive">Archive</string>
+    <string name="empty_folder">No messages</string>
+    <string name="no_accounts">No mail account is set up in Nextcloud Mail yet.</string>
+    <string name="no_subject">(no subject)</string>
+    <string name="unknown_sender">Unknown sender</string>
+    <string name="load_more">Load older messages</string>
+    <string name="open_menu">Open folder list</string>
+    <string name="back">Back</string>
+    <string name="sign_out">Sign out</string>
+    <string name="unread">Unread</string>
+</resources>
