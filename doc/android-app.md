@@ -1,0 +1,83 @@
+<!--
+  - SPDX-FileCopyrightText: 2026 Nextcloud GmbH and Nextcloud contributors
+  - SPDX-License-Identifier: AGPL-3.0-or-later
+-->
+# Android app: system design
+
+## Requirements
+
+- Sign in once with a Nextcloud user, then see every account set up in Nextcloud Mail.
+- IMAP and SMTP passwords stay on the server. The app never asks for or receives them.
+- Prototype scope: accounts, folders, unified inbox, reading, marking as read.
+- Not in the prototype: composing, offline cache, push, attachments, search.
+
+## Overview
+
+```
+ Android app                                     Nextcloud
++------------------------------+               +--------------------------+
+| :app   Compose UI, ViewModel |               | Login Flow v2            |
+|        Keystore-backed store |               |                          |
+|              |               |  HTTPS, JSON  | Mail app                 |
+| :core  MailRepository        | ------------> |  /apps/mail/api/...      | --> IMAP
+|        MailApi, LoginFlow    | app password  |  accounts, passwords, DB |
++------------------------------+               +--------------------------+
+```
+
+- `:core` is plain Kotlin without Android classes, so its tests run on any JVM in seconds.
+- `:app` holds only UI, state and secure storage.
+
+## Sign-in
+
+1. `POST /index.php/login/v2` returns a login URL, a poll endpoint and a token.
+2. The browser opens the login URL. Two-factor and SSO work because Nextcloud renders the page.
+3. The app polls the endpoint (404 means "not yet") and receives server, login name and app password.
+4. The app password is encrypted with an Android Keystore key and excluded from backups.
+5. Signing out revokes it with `DELETE /ocs/v2.php/core/apppassword`.
+
+Only HTTPS servers are accepted. A server behind a TLS proxy may report `http://` URLs for itself;
+the app upgrades those to HTTPS.
+
+## API mapping
+
+All calls use basic auth with the app password and the `OCS-APIRequest: true` header, which replaces
+the CSRF token. No cookies are stored.
+
+| Purpose | Request (below `/index.php/apps/mail`) |
+|---|---|
+| Accounts | `GET /api/accounts` |
+| Folders | `GET /api/mailboxes?accountId=` |
+| Message list | `GET /api/messages?mailboxId=&limit=&cursor=&view=singleton` |
+| Refresh from IMAP | `POST /api/mailboxes/{id}/sync` with `init: true` |
+| Message body | `GET /api/messages/{id}/body` |
+| Mark as read | `PUT /api/messages/{id}/flags` |
+
+These are the web client's internal routes, not a stable public API. The parser ignores unknown
+fields, and a change in these routes needs a matching change in `:core`.
+
+## Errors
+
+- 401: the app password was revoked, so the app returns to sign-in.
+- One failing account must not hide the others: errors are kept per account.
+- A failing refresh still shows the messages the server has already cached.
+
+## Message rendering
+
+The server sanitizes the HTML. The app still renders it in a WebView without JavaScript, file access
+or network access, so remote images cannot track the reader.
+
+## Trade-offs
+
+| Decision | Gain | Cost |
+|---|---|---|
+| Mail API instead of IMAP on the phone | No mail passwords on the device, one sync state | Needs the server, internal API |
+| OkHttp and kotlinx.serialization, no Retrofit | Smaller APK, six calls only | Request code written by hand |
+| No Room cache yet | Much less code | Nothing is readable offline |
+| Unified inbox merged in the app | No server change | One request per account |
+
+## Revisit later
+
+- Offline cache with Room, once reading works in daily use.
+- Push through `notify_push` or UnifiedPush instead of refreshing by hand.
+- A server-side unified inbox endpoint for users with many accounts.
+- Composing through the outbox API.
