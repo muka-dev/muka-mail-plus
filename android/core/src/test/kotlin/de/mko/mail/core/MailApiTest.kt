@@ -44,6 +44,23 @@ class MailApiTest {
     }
 
     @Test
+    fun suggestsRecipientsButNoGroups() = runTest {
+        server.enqueue(
+            json(
+                """[{"id":"c1","label":"Berta","email":"berta@example.org","photo":null,"source":"contacts"},
+                {"id":5,"label":null,"email":"Berta@example.org","source":"collector"},
+                {"id":6,"label":"Bernd","email":"bernd@example.org","source":"collector"},
+                {"id":"nextcloud:be","label":"be (Nextcloud)","email":"nextcloud:be","source":"groups"}]""",
+            ),
+        )
+
+        val suggestions = api.suggestRecipients("be & co")
+
+        assertEquals(listOf(Address("Berta", "berta@example.org"), Address("Bernd", "bernd@example.org")), suggestions)
+        assertEquals("be & co", server.takeRequest().requestUrl?.queryParameter("term"))
+    }
+
+    @Test
     fun listsMailboxesOfAnAccount() = runTest {
         server.enqueue(
             json(
