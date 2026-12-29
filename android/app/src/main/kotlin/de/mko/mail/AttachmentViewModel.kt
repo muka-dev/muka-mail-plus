@@ -66,13 +66,24 @@ class AttachmentViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
+    fun saveToCloud(messageId: Int, attachment: Attachment, folder: String) =
+        download(messageId, attachment, failure = R.string.error_save_to_cloud) { api ->
+            api.saveToCloud(messageId, attachment.id, folder)
+            R.string.saved_to_cloud
+        }
+
     fun clear() {
         viewModelScope.launch(Dispatchers.IO) { folder.deleteRecursively() }
     }
 
     fun noticeShown() = mutableState.update { it.copy(notice = null) }
 
-    private fun download(messageId: Int, attachment: Attachment, block: suspend (MailApi) -> Int?) {
+    private fun download(
+        messageId: Int,
+        attachment: Attachment,
+        @StringRes failure: Int = R.string.error_attachment,
+        block: suspend (MailApi) -> Int?,
+    ) {
         val api = MailApi(httpClient, store.load() ?: return)
         if (state.value.isLoading(messageId, attachment)) return
         mutableState.update { it.started(messageId, attachment) }
@@ -80,7 +91,7 @@ class AttachmentViewModel(application: Application) : AndroidViewModel(applicati
             val notice = try {
                 block(api)
             } catch (_: IOException) {
-                R.string.error_attachment
+                failure
             }
             mutableState.update { it.finished(messageId, attachment, notice) }
         }

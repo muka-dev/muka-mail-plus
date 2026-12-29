@@ -192,6 +192,17 @@ class MailApiTest {
     }
 
     @Test
+    fun letsTheServerSaveAnAttachment() = runTest {
+        server.enqueue(json("[]"))
+
+        api.saveToCloud(9, "2.1", "/Kunden \"A\"")
+
+        val request = server.takeRequest()
+        assertEquals("POST /nc/index.php/apps/mail/api/messages/9/attachment/2.1 HTTP/1.1", request.requestLine)
+        assertEquals("""{"targetPath":"/Kunden \"A\""}""", request.body.readUtf8())
+    }
+
+    @Test
     fun reportsAnUnexpectedAnswer() {
         server.enqueue(MockResponse().setBody("<html>maintenance</html>"))
 
