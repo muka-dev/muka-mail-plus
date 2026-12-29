@@ -66,6 +66,17 @@ fields, and a change in these routes needs a matching change in `:core`.
 The server sanitizes the HTML. The app still renders it in a WebView without JavaScript, file access
 or network access, so remote images cannot track the reader.
 
+## Zugkraft
+
+Zugkraft is the CRM of the app's owner. Connecting it is optional and separate from the Nextcloud sign-in.
+
+- The app signs in once and stores only a token, encrypted with its own Keystore key. The token opens
+  nothing in Zugkraft except the calls below.
+- Opening a mail sends the sender's address, nothing else, and shows customer, prospect or open inquiry.
+- "Add as inquiry" sends sender, subject and preview after the user has seen and edited them. The full
+  mail and its attachments stay in Nextcloud.
+- Reading mail never depends on Zugkraft: a failed lookup only hides the hint.
+
 ## Trade-offs
 
 | Decision | Gain | Cost |

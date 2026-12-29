@@ -30,7 +30,12 @@ import androidx.compose.ui.viewinterop.AndroidView
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ReaderScreen(reader: Reader, onBack: () -> Unit, onLink: (String) -> Boolean) {
+fun ReaderScreen(
+    reader: Reader,
+    onBack: () -> Unit,
+    onLink: (String) -> Boolean,
+    senderInfo: @Composable () -> Unit = {},
+) {
     val message = reader.item.message
     Scaffold(
         topBar = {
@@ -57,6 +62,7 @@ fun ReaderScreen(reader: Reader, onBack: () -> Unit, onLink: (String) -> Boolean
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                senderInfo()
             }
             when {
                 reader.failed -> Text(stringResource(R.string.error_message), Modifier.padding(16.dp))

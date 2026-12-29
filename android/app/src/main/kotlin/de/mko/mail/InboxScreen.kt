@@ -24,6 +24,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -66,6 +67,7 @@ fun InboxScreen(
     onRefresh: () -> Unit,
     onLoadMore: () -> Unit,
     onSignOut: () -> Unit,
+    onZugkraft: () -> Unit = {},
 ) {
     val drawer = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
@@ -77,6 +79,10 @@ fun InboxScreen(
                 onSelect = {
                     scope.launch { drawer.close() }
                     onSelect(it)
+                },
+                onZugkraft = {
+                    scope.launch { drawer.close() }
+                    onZugkraft()
                 },
                 onSignOut = onSignOut,
             )
@@ -186,7 +192,7 @@ private fun MessageRow(item: InboxItem, showAccount: Boolean, onClick: () -> Uni
 }
 
 @Composable
-private fun FolderDrawer(state: UiState, onSelect: (Folder?) -> Unit, onSignOut: () -> Unit) {
+private fun FolderDrawer(state: UiState, onSelect: (Folder?) -> Unit, onZugkraft: () -> Unit, onSignOut: () -> Unit) {
     ModalDrawerSheet {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 16.dp)) {
             val inboxUnread = state.accounts.sumOf { entry -> entry.mailboxes.filter { it.isInbox }.sumOf { it.unread } }
@@ -215,6 +221,12 @@ private fun FolderDrawer(state: UiState, onSelect: (Folder?) -> Unit, onSignOut:
                 }
             }
             HorizontalDivider(Modifier.padding(vertical = 8.dp))
+            NavigationDrawerItem(
+                label = { Text(stringResource(R.string.zugkraft)) },
+                icon = { Icon(Icons.Default.Person, contentDescription = null) },
+                selected = false,
+                onClick = onZugkraft,
+            )
             NavigationDrawerItem(
                 label = { Text(stringResource(R.string.sign_out)) },
                 icon = { Icon(Icons.AutoMirrored.Default.ExitToApp, contentDescription = null) },
