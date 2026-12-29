@@ -91,6 +91,17 @@ fields, and a change in these routes needs a matching change in `:core`.
 The server sanitizes the HTML. The app still renders it in a WebView without JavaScript, file access
 or network access, so remote images cannot track the reader.
 
+## Invitations
+
+- The mail already carries the calendar file, so showing an invitation needs no further request and works offline.
+- Times appear in the time zone of the phone. A zone name the phone does not know is shown next to the time as written.
+- The last edited event of the file is shown, because a mail can carry a whole series with exceptions.
+- Accept, maybe and decline write the event into the user's Nextcloud calendar through CalDAV. Nextcloud
+  then sends the reply to the organizer, so the app never writes that mail itself.
+- Answers appear only when the invitation names one of the user's calendar addresses. Opening such a mail asks
+  for these addresses, the calendars and the event with this id, nothing else.
+- Left out: a comment with the answer, choosing the calendar, forwarded invitations.
+
 ## New mail notifications
 
 - A background job asks every inbox for changes, at most every 15 minutes (the shortest interval
