@@ -10,6 +10,7 @@ import { vi } from 'vitest'
 import Composer from '../../../components/Composer.vue'
 import Nextcloud from '../../../mixins/Nextcloud.js'
 import { findRecipient } from '../../../service/AutocompleteService.js'
+import { DRAFT_KEEP_ALIVE_INTERVAL } from '../../../store/constants.js'
 import useMainStore from '../../../store/mainStore.js'
 
 vi.mock('../../../service/AutocompleteService.js')
@@ -197,6 +198,84 @@ describe('Composer', () => {
 
 		expect(toggle.exists()).toBe(true)
 		expect(view.find('#cc').exists()).toBe(true)
+	})
+
+	it('initializes the alias identity, signature, certificate, and reply message ID', () => {
+		const alias = { id: 21, alias: 'work@example.com', name: 'Work', signature: 'Work signature', smimeCertificateId: 31 }
+		const view = shallowMount(Composer, {
+			props: {
+				fromAccount: 456,
+				fromAlias: alias.id,
+				isFirstOpen: true,
+				replyTo: { messageId: 'original-message', from: [{ email: 'sender@example.com' }], dateInt: 0 },
+				accounts: [{
+					id: 456,
+					emailAddress: 'other@example.com',
+					name: 'Other',
+					editorMode: 'plaintext',
+					connectionStatus: true,
+					aliases: [alias],
+				}],
+			},
+			global: {
+				mixins: [Nextcloud],
+				mocks: { $route },
+			},
+		})
+
+		const data = view.vm.getMessageData()
+
+		expect(data).toMatchObject({ accountId: 456, aliasId: 21, inReplyToMessageId: 'original-message' })
+		expect(view.vm.selectedAlias).toMatchObject({
+			emailAddress: alias.alias,
+			signature: alias.signature,
+			smimeCertificateId: alias.smimeCertificateId,
+		})
+	})
+
+	it.each([456, 789])('keeps a manually selected primary address on account %s when reopening', (accountId) => {
+		const accounts = [456, 789].map((id) => ({
+			id,
+			emailAddress: `account${id}@example.com`,
+			name: `Account ${id}`,
+			editorMode: 'plaintext',
+			connectionStatus: true,
+			aliases: id === 456 ? [{ id: 21, alias: 'work@example.com', name: 'Work' }] : [],
+		}))
+		for (const account of accounts) {
+			store.addAccountMutation(account)
+		}
+		store.startComposerSessionMutation({ data: { accountId: 456, aliasId: 21 } })
+		const mountComposer = () => shallowMount(Composer, {
+			props: {
+				accounts,
+				fromAccount: store.composerMessage.data.accountId,
+				fromAlias: store.composerMessage.data.aliasId,
+				isFirstOpen: true,
+				'onUpdate:fromAccount': (accountId) => store.patchComposerDataMutation({ accountId }),
+				'onUpdate:fromAlias': (aliasId) => store.patchComposerDataMutation({ aliasId }),
+			},
+			global: {
+				mixins: [Nextcloud],
+				mocks: { $route },
+				stubs: {
+					TextEditor: {
+						template: '<div />',
+						methods: { editorExecute: vi.fn() },
+					},
+				},
+			},
+		})
+		const view = mountComposer()
+		const primary = view.vm.aliases.find((identity) => identity.id === accountId && identity.aliasId === null)
+
+		view.vm.onAliasChange(primary)
+
+		expect(store.composerMessage.data).toMatchObject({ accountId, aliasId: null })
+		view.unmount()
+		const reopened = mountComposer()
+		expect(reopened.vm.getMessageData()).toMatchObject({ accountId, aliasId: null })
+		reopened.unmount()
 	})
 
 	it('does not drop the reply message ID', () => {
@@ -650,7 +729,7 @@ describe('Composer', () => {
 
 		view.vm.removeRecipientTo({ email: 'yankovsky_ol@example.com' })
 		view.vm.onAutocomplete('янковский', 'cc')
-		await vi.runAllTimersAsync()
+		await vi.runOnlyPendingTimersAsync()
 		vi.useRealTimers()
 
 		const option = view.vm.selectableRecipients.find((recipient) => recipient.email === 'yankovsky_ol@example.com')
@@ -687,7 +766,7 @@ describe('Composer', () => {
 
 		view.vm.removeRecipientTo({ email: 'yankovsky_ol@example.com' })
 		view.vm.onAutocomplete('yankovsky', 'cc')
-		await vi.runAllTimersAsync()
+		await vi.runOnlyPendingTimersAsync()
 		vi.useRealTimers()
 
 		const option = view.vm.selectableRecipients.find((recipient) => recipient.email === 'yankovsky_ol@example.com')
@@ -726,7 +805,7 @@ describe('Composer', () => {
 
 		view.vm.removeRecipientTo({ email: 'anna@example.com' })
 		view.vm.onAutocomplete('ann', 'cc')
-		await vi.runAllTimersAsync()
+		await vi.runOnlyPendingTimersAsync()
 		vi.useRealTimers()
 
 		const emails = view.vm.selectableRecipients.map((recipient) => recipient.email)
@@ -1244,6 +1323,90 @@ describe('Composer', () => {
 			expect(emit).not.toHaveBeenCalledWith('append-to-body-at-cursor', expect.anything())
 			expect(view.vm.isAiGeneratedVal).toBe(false)
 			expect(view.emitted('update:smartReply')).toBeUndefined()
+		})
+	})
+
+	describe('draft keep-alive', () => {
+		const mountComposer = (props = {}) => shallowMount(Composer, {
+			props: {
+				isFirstOpen: true,
+				subject: 'Hello',
+				accounts: [
+					{
+						id: 123,
+						editorMode: 'plaintext',
+						isUnified: false,
+						aliases: [],
+					},
+				],
+				...props,
+			},
+			global: {
+				mixins: [Nextcloud],
+				mocks: {
+					$route,
+				},
+			},
+		})
+		const draftEmits = (view) => view.emitted('draft') ?? []
+
+		beforeEach(() => {
+			vi.useFakeTimers()
+		})
+
+		afterEach(() => {
+			vi.useRealTimers()
+		})
+
+		it('saves the draft again once the interval has passed since the last save', () => {
+			const view = mountComposer()
+
+			view.vm.saveDraft()
+			vi.advanceTimersByTime(DRAFT_KEEP_ALIVE_INTERVAL - 1)
+
+			expect(draftEmits(view)).toHaveLength(1)
+
+			vi.advanceTimersByTime(1)
+
+			expect(draftEmits(view)).toHaveLength(2)
+			expect(draftEmits(view)[1][0].subject).toBe('Hello')
+		})
+
+		it('saves an opened draft once the interval has passed without changes', () => {
+			const view = mountComposer({ isDraft: true })
+
+			vi.advanceTimersByTime(DRAFT_KEEP_ALIVE_INTERVAL - 1)
+
+			expect(draftEmits(view)).toHaveLength(0)
+
+			vi.advanceTimersByTime(1)
+
+			expect(draftEmits(view)).toHaveLength(1)
+			expect(draftEmits(view)[0][0].subject).toBe('Hello')
+		})
+
+		it('restarts the interval when the draft is saved because of a change', () => {
+			const view = mountComposer()
+			view.vm.saveDraft()
+			vi.advanceTimersByTime(DRAFT_KEEP_ALIVE_INTERVAL / 2)
+
+			view.vm.saveDraft()
+			vi.advanceTimersByTime(DRAFT_KEEP_ALIVE_INTERVAL - 1)
+
+			expect(draftEmits(view)).toHaveLength(2)
+
+			vi.advanceTimersByTime(1)
+
+			expect(draftEmits(view)).toHaveLength(3)
+		})
+
+		it('stops saving once the composer is closed', () => {
+			const view = mountComposer()
+			view.vm.saveDraft()
+
+			view.unmount()
+
+			expect(vi.getTimerCount()).toBe(0)
 		})
 	})
 })
