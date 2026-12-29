@@ -8,8 +8,8 @@
 
 - Sign in once with a Nextcloud user, then see every account set up in Nextcloud Mail.
 - IMAP and SMTP passwords stay on the server. The app never asks for or receives them.
-- Prototype scope: accounts, folders, unified inbox, reading, marking as read.
-- Not in the prototype: composing, offline cache, push, attachments, search.
+- Scope: accounts, folders, unified inbox, reading, marking as read, composing, drafts, attachments.
+- Not included yet: offline cache, push, search.
 
 ## Overview
 
@@ -51,6 +51,11 @@ the CSRF token. No cookies are stored.
 | Refresh from IMAP | `POST /api/mailboxes/{id}/sync` with `init: true` |
 | Message body | `GET /api/messages/{id}/body` |
 | Mark as read | `PUT /api/messages/{id}/flags` |
+| Download attachment | `GET /api/messages/{id}/attachment/{attachmentId}` |
+| Upload attachment | `POST /api/attachments` (multipart field `attachment`) |
+| Save draft | `POST /api/drafts`, later `PUT /api/drafts/{id}` |
+| Move draft to the Drafts folder | `POST /api/drafts/move/{id}` |
+| Send | `POST /api/outbox/from-draft/{id}`, then `POST /api/outbox/{id}` |
 
 These are the web client's internal routes, not a stable public API. The parser ignores unknown
 fields, and a change in these routes needs a matching change in `:core`.
@@ -66,6 +71,15 @@ fields, and a change in these routes needs a matching change in `:core`.
 The server sanitizes the HTML. The app still renders it in a WebView without JavaScript, file access
 or network access, so remote images cannot track the reader.
 
+## Sending
+
+A message is saved as a server draft, moved to the outbox and then sent. All steps use the same id, so
+a retry after a lost answer cannot send it twice: the server answers 404 once the draft is gone, and the
+app asks the user to check first. Once in the outbox, the server retries delivery by itself.
+
+Text is edited as plain text. The quoted original stays HTML and can only be kept or removed as a whole.
+Not supported: rich text, aliases, S/MIME, sensitivity labels, scheduled sending.
+
 ## Trade-offs
 
 | Decision | Gain | Cost |
@@ -80,4 +94,3 @@ or network access, so remote images cannot track the reader.
 - Offline cache with Room, once reading works in daily use.
 - Push through `notify_push` or UnifiedPush instead of refreshing by hand.
 - A server-side unified inbox endpoint for users with many accounts.
-- Composing through the outbox API.
