@@ -100,12 +100,18 @@ class MessageMapper extends QBMapper {
 		return $uids;
 	}
 
-	public function findHighestUid(Mailbox $mailbox): ?int {
+	/**
+	 * @param int|null $belowUid only UIDs below it, null for no limit
+	 */
+	public function findHighestUid(Mailbox $mailbox, ?int $belowUid = null): ?int {
 		$query = $this->db->getQueryBuilder();
 
 		$query->select($query->func()->max('uid'))
 			->from($this->getTableName())
 			->where($query->expr()->eq('mailbox_id', $query->createNamedParameter($mailbox->getId(), IQueryBuilder::PARAM_INT), IQueryBuilder::PARAM_INT));
+		if ($belowUid !== null) {
+			$query->andWhere($query->expr()->lt('uid', $query->createNamedParameter($belowUid, IQueryBuilder::PARAM_INT), IQueryBuilder::PARAM_INT));
+		}
 
 		$result = $query->executeQuery();
 		$max = (int)$result->fetchColumn();
@@ -250,6 +256,19 @@ class MessageMapper extends QBMapper {
 		return $this->findIds($query);
 	}
 
+	public function countByMailbox(Mailbox $mailbox): int {
+		$query = $this->db->getQueryBuilder();
+		$query->select($query->func()->count('*', 'count'))
+			->from($this->getTableName())
+			->where($query->expr()->eq('mailbox_id', $query->createNamedParameter($mailbox->getId(), IQueryBuilder::PARAM_INT), IQueryBuilder::PARAM_INT));
+
+		$result = $query->executeQuery();
+		$count = (int)$result->fetchOne();
+		$result->closeCursor();
+
+		return $count;
+	}
+
 	/**
 	 * @param Mailbox $mailbox
 	 * @param int[] $ids
@@ -305,6 +324,31 @@ class MessageMapper extends QBMapper {
 			$result->closeCursor();
 		}
 		return $messages;
+	}
+
+	/**
+	 * @param int[] $uids can be far more than the mailbox has messages, e.g. every unused UID
+	 *
+	 * @return int[] those of the given UIDs that are stored for the mailbox
+	 */
+	public function findStoredUids(Mailbox $mailbox, array $uids): array {
+		if ($uids === []) {
+			return [];
+		}
+		if (count($uids) > self::MAX_IN_PARAMETERS) {
+			$givenUids = array_flip($uids);
+			return array_values(array_filter($this->findAllUids($mailbox), static fn (int $uid): bool => isset($givenUids[$uid])));
+		}
+
+		$query = $this->db->getQueryBuilder();
+		$query->select('uid')
+			->from($this->getTableName())
+			->where(
+				$query->expr()->eq('mailbox_id', $query->createNamedParameter($mailbox->getId(), IQueryBuilder::PARAM_INT), IQueryBuilder::PARAM_INT),
+				$query->expr()->in('uid', $query->createNamedParameter($uids, IQueryBuilder::PARAM_INT_ARRAY), IQueryBuilder::PARAM_INT_ARRAY)
+			);
+
+		return $this->findUids($query);
 	}
 
 	/**

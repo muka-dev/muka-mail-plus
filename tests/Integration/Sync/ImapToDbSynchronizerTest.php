@@ -14,6 +14,7 @@ use OCA\Mail\Account;
 use OCA\Mail\Db\MailAccount;
 use OCA\Mail\Db\MailboxMapper;
 use OCA\Mail\Db\MessageMapper as DbMessageMapper;
+use OCA\Mail\Protocol\ConnectionPool;
 use OCA\Mail\Service\MailManager;
 use OCA\Mail\Service\Sync\ImapToDbSynchronizer;
 use OCA\Mail\Service\Sync\SyncService;
@@ -199,7 +200,7 @@ final class ImapToDbSynchronizerTest extends TestCase {
 		);
 		$tokenAfterInitialSync = $mailboxMapper->findById($inbox->getId())->getSyncNewToken();
 		$mimeTexts = [];
-		for ($i = 1; $i <= ImapToDbSynchronizer::PARTIAL_SYNC_CHUNK_SIZE + 1; $i++) {
+		for ($i = 1; $i <= ImapToDbSynchronizer::SYNC_CHUNK_SIZE + 1; $i++) {
 			$mimeTexts[] = "From: ralph@domain.tld\r\nTo: user@domain.tld\r\nSubject: Bulk message $i\r\nMessage-ID: <bulk-$i@domain.tld>\r\n\r\nBody $i\r\n";
 		}
 		$newUids = $this->saveMimeMessages('INBOX', $mimeTexts, $this->account);
@@ -208,5 +209,29 @@ final class ImapToDbSynchronizerTest extends TestCase {
 
 		self::assertEqualsCanonicalizing([$uid, ...$newUids], Server::get(DbMessageMapper::class)->findAllUids($inbox));
 		self::assertNotSame($tokenAfterInitialSync, $mailboxMapper->findById($inbox->getId())->getSyncNewToken());
+	}
+
+	public function testSyncStartsOverWhenTheUidValidityChanged(): void {
+		$folder = 'Recreated';
+		$this->createImapMailbox($folder);
+		$this->saveMimeMessages($folder, ["Subject: Message 1\r\n\r\nBody\r\n", "Subject: Message 2\r\n\r\nBody\r\n"], $this->account);
+		$account = new Account($this->account);
+		Server::get(MailManager::class)->getMailboxes($account, true);
+		$mailboxMapper = Server::get(MailboxMapper::class);
+		$mailbox = $mailboxMapper->find($account, $folder);
+		$mailbox->setSyncInBackground(true);
+		$mailboxMapper->update($mailbox);
+		$logger = Server::get(LoggerInterface::class);
+		$this->synchronizer->syncAccount($account, $logger);
+		$this->deleteMailbox($this->getTestClient(), $folder);
+		$this->createImapMailbox($folder);
+		$uid = $this->saveMimeMessage($folder, "Subject: Message 3\r\n\r\nBody\r\n", $this->account);
+		Server::get(ConnectionPool::class)->releaseAll();
+
+		$this->synchronizer->syncAccount($account, $logger);
+
+		$messages = Server::get(DbMessageMapper::class)->findByUids($mailbox, [$uid]);
+		self::assertSame([$uid], Server::get(DbMessageMapper::class)->findAllUids($mailbox));
+		self::assertSame('Message 3', $messages[0]->getSubject());
 	}
 }

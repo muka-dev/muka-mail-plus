@@ -1032,6 +1032,29 @@ final class MessageMapperTest extends TestCase {
 		self::assertCount(8, $messages);
 	}
 
+	/**
+	 * @dataProvider givenUidsProvider
+	 */
+	public function testFindStoredUids(array $givenUids): void {
+		$mailbox = new Mailbox();
+		$mailbox->setId(1);
+		$this->insertMessage(2, 1);
+		$this->insertMessage(4, 1);
+		$this->insertMessage(5000, 1);
+		$this->insertMessage(3, 2);
+
+		$storedUids = $this->mapper->findStoredUids($mailbox, $givenUids);
+
+		self::assertEqualsCanonicalizing([2, 4], $storedUids);
+	}
+
+	public static function givenUidsProvider(): array {
+		return [
+			'few' => [[1, 2, 3, 4]],
+			'far more than stored' => [range(1, 4000)],
+		];
+	}
+
 	public function testUpdateBulkWritesTheChangedFlags(): void {
 		$mailbox = new Mailbox();
 		$mailbox->setId(1);
@@ -1128,6 +1151,50 @@ final class MessageMapperTest extends TestCase {
 
 		$mails = $this->mapper->findIdsAfter($mailbox, 2, 1234567890 + 200, 5);
 		$this->assertEquals([], $mails);
+	}
+
+	public function testFindStoredUidsAcrossSeveralChunks(): void {
+		$mailbox = new Mailbox();
+		$mailbox->setId(1);
+		foreach ([1, 3, 2500, 9999] as $uid) {
+			$this->insertMessage($uid, 1);
+		}
+		$this->insertMessage(2, 2);
+
+		$uids = $this->mapper->findStoredUids($mailbox, range(1, 2500));
+
+		self::assertEqualsCanonicalizing([1, 3, 2500], $uids);
+	}
+
+	public function testFindStoredUidsWithoutUids(): void {
+		$mailbox = new Mailbox();
+		$mailbox->setId(1);
+		$this->insertMessage(1, 1);
+
+		self::assertSame([], $this->mapper->findStoredUids($mailbox, []));
+	}
+
+	public function testFindHighestUidBelowAnotherUid(): void {
+		$mailbox = new Mailbox();
+		$mailbox->setId(1);
+		foreach ([1, 5, 11] as $uid) {
+			$this->insertMessage($uid, 1);
+		}
+		$this->insertMessage(9, 2);
+
+		self::assertSame(11, $this->mapper->findHighestUid($mailbox));
+		self::assertSame(5, $this->mapper->findHighestUid($mailbox, 11));
+		self::assertNull($this->mapper->findHighestUid($mailbox, 1));
+	}
+
+	public function testCountByMailbox(): void {
+		$mailbox = new Mailbox();
+		$mailbox->setId(1);
+		$this->insertMessage(1, 1);
+		$this->insertMessage(2, 1);
+		$this->insertMessage(1, 2);
+
+		self::assertSame(2, $this->mapper->countByMailbox($mailbox));
 	}
 
 	public function testFindByRemoteIdsAcrossSeveralChunks(): void {
