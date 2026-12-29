@@ -19,6 +19,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import de.mko.mail.core.Account
+import de.mko.mail.core.Address
 import de.mko.mail.core.Draft
 import de.mko.mail.core.DraftAttachment
 import org.junit.Assert.assertEquals
@@ -35,6 +36,8 @@ class ComposeScreenTest {
     private val work = Account(1, "Work", "work@example.org")
     private val home = Account(2, "Home", "home@example.org")
     private var state by mutableStateOf(ComposeState(Draft(work)))
+    private var suggestions by mutableStateOf<Suggestions?>(null)
+    private var searched = ""
     private var sent = 0
     private var discarded = 0
 
@@ -50,6 +53,32 @@ class ComposeScreenTest {
         state = state.copy(to = "bob@example.org")
         compose.onNodeWithContentDescription(text(R.string.send)).assertIsEnabled().performClick()
         assertEquals(1, sent)
+    }
+
+    @Test
+    fun picksASuggestedContactAndContinuesTyping() {
+        show()
+        val to = compose.onNodeWithText(text(R.string.to))
+        to.performTextInput("anna@example.org, ber")
+        assertEquals("ber", searched)
+
+        suggestions = Suggestions("ber", listOf(Address("Berta", "berta@example.org")))
+        compose.onNodeWithText("berta@example.org").performClick()
+        assertEquals("anna@example.org, \"Berta\" <berta@example.org>, ", state.to)
+        compose.onNodeWithText("berta@example.org").assertDoesNotExist()
+
+        to.performTextInput("carl@example.org")
+        assertEquals(listOf("anna@example.org", "berta@example.org", "carl@example.org"), state.toDraft().to.map { it.email })
+    }
+
+    @Test
+    fun hidesSuggestionsForAnotherSearch() {
+        suggestions = Suggestions("ber", listOf(Address("Berta", "berta@example.org")))
+        show()
+
+        compose.onNodeWithText(text(R.string.to)).performTextInput("carl")
+
+        compose.onNodeWithText("Berta").assertDoesNotExist()
     }
 
     @Test
@@ -102,6 +131,8 @@ class ComposeScreenTest {
                 onSend = { sent++ },
                 onSaveDraft = {},
                 onDiscard = { discarded++ },
+                suggestions = suggestions,
+                onSuggest = { searched = it },
             )
         }
     }

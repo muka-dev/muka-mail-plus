@@ -96,17 +96,22 @@ class MainActivity : ComponentActivity() {
     }
 
     @Composable
-    private fun Composer(message: ComposeState, accounts: List<Account>) = ComposeScreen(
-        state = message,
-        accounts = accounts,
-        onEdit = composer::edit,
-        onSender = composer::changeSender,
-        onAttach = composer::attach,
-        onRemove = composer::remove,
-        onSend = composer::send,
-        onSaveDraft = composer::saveDraft,
-        onDiscard = composer::discard,
-    )
+    private fun Composer(message: ComposeState, accounts: List<Account>) {
+        val suggestions by composer.suggestions.collectAsState()
+        ComposeScreen(
+            state = message,
+            accounts = accounts,
+            onEdit = composer::edit,
+            onSender = composer::changeSender,
+            onAttach = composer::attach,
+            onRemove = composer::remove,
+            onSend = composer::send,
+            onSaveDraft = composer::saveDraft,
+            onDiscard = composer::discard,
+            suggestions = suggestions,
+            onSuggest = composer::suggest,
+        )
+    }
 
     @Composable
     private fun MessageReader(reader: Reader, state: UiState) {

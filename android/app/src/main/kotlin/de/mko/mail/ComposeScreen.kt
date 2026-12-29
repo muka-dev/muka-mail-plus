@@ -42,19 +42,28 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import de.mko.mail.core.Account
+import de.mko.mail.core.Address
 import de.mko.mail.core.DraftAttachment
+import de.mko.mail.core.completeRecipient
+import de.mko.mail.core.searchTerm
+
+private const val MAX_SUGGESTIONS = 5
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -68,6 +77,8 @@ fun ComposeScreen(
     onSend: () -> Unit,
     onSaveDraft: () -> Unit,
     onDiscard: () -> Unit,
+    suggestions: Suggestions? = null,
+    onSuggest: (String) -> Unit = {},
 ) {
     var closing by rememberSaveable { mutableStateOf(false) }
     fun close() {
@@ -108,7 +119,7 @@ fun ComposeScreen(
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
                 state.error?.let { ErrorText(stringResource(it)) }
                 SenderField(state.draft.account, accounts, enabled = !state.busy, onSender)
-                RecipientFields(state, onEdit)
+                RecipientFields(state, onEdit, suggestions, onSuggest)
                 PlainField(
                     value = state.draft.subject,
                     onChange = { text -> onEdit { it.copy(draft = it.draft.copy(subject = text)) } },
@@ -165,15 +176,20 @@ private fun SenderField(sender: Account, accounts: List<Account>, enabled: Boole
 }
 
 @Composable
-private fun RecipientFields(state: ComposeState, onEdit: ((ComposeState) -> ComposeState) -> Unit) {
+private fun RecipientFields(
+    state: ComposeState,
+    onEdit: ((ComposeState) -> ComposeState) -> Unit,
+    suggestions: Suggestions?,
+    onSuggest: (String) -> Unit,
+) {
     var expanded by rememberSaveable { mutableStateOf(state.cc.isNotEmpty() || state.bcc.isNotEmpty()) }
     val enabled = !state.busy
-    PlainField(state.to, { text -> onEdit { it.copy(to = text) } }, R.string.to, enabled, keyboard = KeyboardType.Email) {
+    RecipientField(state.to, { text -> onEdit { it.copy(to = text) } }, R.string.to, enabled, suggestions, onSuggest) {
         if (!expanded) TextButton(onClick = { expanded = true }) { Text(stringResource(R.string.cc_bcc)) }
     }
     if (expanded) {
-        PlainField(state.cc, { text -> onEdit { it.copy(cc = text) } }, R.string.cc, enabled, keyboard = KeyboardType.Email)
-        PlainField(state.bcc, { text -> onEdit { it.copy(bcc = text) } }, R.string.bcc, enabled, keyboard = KeyboardType.Email)
+        RecipientField(state.cc, { text -> onEdit { it.copy(cc = text) } }, R.string.cc, enabled, suggestions, onSuggest)
+        RecipientField(state.bcc, { text -> onEdit { it.copy(bcc = text) } }, R.string.bcc, enabled, suggestions, onSuggest)
     }
     val invalid = state.invalidRecipients
     if (invalid.isNotEmpty()) {
@@ -187,6 +203,65 @@ private fun RecipientFields(state: ComposeState, onEdit: ((ComposeState) -> Comp
 }
 
 @Composable
+private fun RecipientField(
+    value: String,
+    onChange: (String) -> Unit,
+    label: Int,
+    enabled: Boolean,
+    suggestions: Suggestions?,
+    onSuggest: (String) -> Unit,
+    trailing: @Composable (() -> Unit)? = null,
+) {
+    var field by remember { mutableStateOf(TextFieldValue(value)) }
+    var focused by remember { mutableStateOf(false) }
+    fun change(next: TextFieldValue) {
+        field = next
+        if (next.text != value) onChange(next.text)
+    }
+    TextField(
+        value = if (field.text == value) field else field.copy(text = value),
+        onValueChange = { next ->
+            val typed = next.text != value
+            change(next)
+            if (typed) searchTerm(next.text)?.let(onSuggest)
+        },
+        modifier = Modifier.fillMaxWidth().onFocusChanged { focused = it.isFocused },
+        enabled = enabled,
+        label = { Text(stringResource(label)) },
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+        trailingIcon = trailing,
+        colors = plainFieldColors(),
+    )
+    val term = searchTerm(value)
+    if (!focused || !enabled || suggestions == null || term?.startsWith(suggestions.term) != true) return
+    suggestions.addresses.take(MAX_SUGGESTIONS).forEach { address ->
+        SuggestionRow(address) {
+            val completed = completeRecipient(value, address)
+            change(TextFieldValue(completed, TextRange(completed.length)))
+        }
+    }
+}
+
+@Composable
+private fun SuggestionRow(address: Address, onPick: () -> Unit) {
+    val email = address.email.orEmpty()
+    val name = address.label?.ifBlank { null }
+    Column(Modifier.fillMaxWidth().clickable(onClick = onPick).heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 8.dp)) {
+        Text(name ?: email, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (name != null && name != email) {
+            Text(
+                email,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
 private fun PlainField(
     value: String,
     onChange: (String) -> Unit,
@@ -194,10 +269,7 @@ private fun PlainField(
     enabled: Boolean,
     modifier: Modifier = Modifier,
     singleLine: Boolean = true,
-    keyboard: KeyboardType = KeyboardType.Text,
-    trailing: @Composable (() -> Unit)? = null,
 ) {
-    val capitalization = if (keyboard == KeyboardType.Email) KeyboardCapitalization.None else KeyboardCapitalization.Sentences
     TextField(
         value = value,
         onValueChange = onChange,
@@ -205,15 +277,17 @@ private fun PlainField(
         enabled = enabled,
         label = { Text(stringResource(label)) },
         singleLine = singleLine,
-        keyboardOptions = KeyboardOptions(capitalization = capitalization, keyboardType = keyboard),
-        trailingIcon = trailing,
-        colors = TextFieldDefaults.colors(
-            focusedContainerColor = Color.Transparent,
-            unfocusedContainerColor = Color.Transparent,
-            disabledContainerColor = Color.Transparent,
-        ),
+        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+        colors = plainFieldColors(),
     )
 }
+
+@Composable
+private fun plainFieldColors() = TextFieldDefaults.colors(
+    focusedContainerColor = Color.Transparent,
+    unfocusedContainerColor = Color.Transparent,
+    disabledContainerColor = Color.Transparent,
+)
 
 @Composable
 private fun RemovableChip(label: String, enabled: Boolean, onRemove: () -> Unit) {

@@ -57,6 +57,7 @@ the CSRF token. No cookies are stored.
 | Upload attachment | `POST /api/attachments` (multipart field `attachment`) |
 | Save draft | `POST /api/drafts`, later `PUT /api/drafts/{id}` |
 | Move draft to the Drafts folder | `POST /api/drafts/move/{id}` |
+| Suggest recipients | `GET /api/autoComplete?term=` |
 | Send | `POST /api/outbox/from-draft/{id}`, then `POST /api/outbox/{id}` |
 
 These are the web client's internal routes, not a stable public API. The parser ignores unknown
@@ -108,6 +109,9 @@ a retry after a lost answer cannot send it twice: the server answers 404 once th
 app asks the user to check first. Once in the outbox, the server retries delivery by itself.
 
 Text is edited as plain text. The quoted original stays HTML and can only be kept or removed as a whole.
+Recipients are suggested from the Nextcloud contacts and earlier correspondents. The app sends what is
+typed to Nextcloud only, from the second character on, and needs no access to the phone's contacts.
+
 Not supported: rich text, aliases, S/MIME, sensitivity labels, scheduled sending.
 
 ## Zugkraft

@@ -12,6 +12,7 @@ import androidx.annotation.StringRes
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import de.mko.mail.core.Account
+import de.mko.mail.core.Address
 import de.mko.mail.core.Draft
 import de.mko.mail.core.DraftAttachment
 import de.mko.mail.core.DraftGoneException
@@ -32,11 +33,16 @@ import java.io.FileNotFoundException
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+private const val TYPING_PAUSE_MS = 300L
+
+data class Suggestions(val term: String, val addresses: List<Address>)
 
 enum class ReplyMode { REPLY, REPLY_ALL, FORWARD }
 
@@ -62,12 +68,30 @@ data class ComposeState(
 class ComposeViewModel(application: Application) : AndroidViewModel(application) {
     private val store = CredentialStore(application)
     private var job: Job? = null
+    private var searchJob: Job? = null
 
     private val mutableState = MutableStateFlow<ComposeState?>(null)
     val state = mutableState.asStateFlow()
 
     private val mutableNotice = MutableStateFlow<Int?>(null)
     val notice = mutableNotice.asStateFlow()
+
+    private val mutableSuggestions = MutableStateFlow<Suggestions?>(null)
+    val suggestions = mutableSuggestions.asStateFlow()
+
+    /** Suggestions are a convenience: without them the address can still be typed, so a failure stays silent. */
+    fun suggest(term: String) {
+        searchJob?.cancel()
+        val credentials = store.load() ?: return
+        searchJob = viewModelScope.launch {
+            delay(TYPING_PAUSE_MS)
+            try {
+                mutableSuggestions.value = Suggestions(term, MailApi(httpClient, credentials).suggestRecipients(term))
+            } catch (_: IOException) {
+                mutableSuggestions.value = null
+            }
+        }
+    }
 
     fun startNew(account: Account) {
         mutableState.value = ComposeState(newDraft(account))
@@ -128,6 +152,8 @@ class ComposeViewModel(application: Application) : AndroidViewModel(application)
 
     fun discard() {
         job?.cancel()
+        searchJob?.cancel()
+        mutableSuggestions.value = null
         mutableState.value = null
     }
 

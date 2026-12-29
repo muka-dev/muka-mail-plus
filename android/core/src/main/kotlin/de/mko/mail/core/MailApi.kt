@@ -26,6 +26,12 @@ class MailApi(private val http: OkHttpClient, private val credentials: Credentia
         return decode<MailboxesResponse>(get(url)).mailboxes
     }
 
+    /** Contacts and earlier correspondents. Nextcloud groups are left out because they have no email address. */
+    suspend fun suggestRecipients(term: String): List<Address> {
+        val url = url("autoComplete").addQueryParameter("term", term).build()
+        return decode<List<Address>>(get(url)).filter { isEmailAddress(it.email) }.distinctBy { it.email?.lowercase() }
+    }
+
     suspend fun messages(mailboxId: Int, limit: Int, before: Long? = null): List<Message> {
         val url = url("messages")
             .addQueryParameter("mailboxId", "$mailboxId")
