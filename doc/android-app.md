@@ -51,7 +51,8 @@ the CSRF token. No cookies are stored.
 | Message list | `GET /api/messages?mailboxId=&limit=&cursor=&view=singleton` |
 | Refresh from IMAP, get changes | `POST /api/mailboxes/{id}/sync` with `init: true`, known `ids`, `changedSince` |
 | Message body | `GET /api/messages/{id}/body` |
-| Mark as read | `PUT /api/messages/{id}/flags` |
+| Mark as read or unread | `PUT /api/messages/{id}/flags` |
+| Move to trash, or delete for good from there | `DELETE /api/messages/{id}` |
 | Download attachment | `GET /api/messages/{id}/attachment/{attachmentId}` |
 | Upload attachment | `POST /api/attachments` (multipart field `attachment`) |
 | Save draft | `POST /api/drafts`, later `PUT /api/drafts/{id}` |
@@ -119,6 +120,17 @@ Zugkraft is the CRM of the app's owner. Connecting it is optional and separate f
 - "Add as inquiry" sends sender, subject and preview after the user has seen and edited them. The full
   mail and its attachments stay in Nextcloud.
 - Reading mail never depends on Zugkraft: a failed lookup only hides the hint.
+
+## Interface
+
+- The inbox opens with one sentence: how much is unread and who wrote last. The phone builds it from
+  the message list. No AI service is involved and no mail content leaves the device.
+- Colour means new: unread mail shows its account colour, read mail is grey. The account name is also
+  written out, so colour is never the only hint.
+- Accounts are chips at the top, all other folders are in a sheet opened from the bar at the bottom.
+- Swipe right toggles read, swipe left deletes. The delete request waits five seconds so it can be
+  undone; if the app is closed before that, the message stays. Screen readers get both as actions.
+- HTML mail stays on a white page because senders design for it. Plain text follows the dark theme.
 
 ## Trade-offs
 

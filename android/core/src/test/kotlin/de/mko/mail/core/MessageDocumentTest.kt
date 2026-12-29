@@ -22,4 +22,10 @@ class MessageDocumentTest {
         assertTrue(MessageBody("a\nb", hasHtmlBody = false).toDocument().contains("pre-wrap"))
         assertFalse(MessageBody("<p>a</p>", hasHtmlBody = true).toDocument().contains("pre-wrap"))
     }
+
+    @Test
+    fun onlyPlainTextFollowsTheDarkTheme() {
+        assertTrue(MessageBody("a", hasHtmlBody = false).toDocument().contains("color-scheme:light dark"))
+        assertFalse(MessageBody("<p>a</p>", hasHtmlBody = true).toDocument().contains("color-scheme"))
+    }
 }

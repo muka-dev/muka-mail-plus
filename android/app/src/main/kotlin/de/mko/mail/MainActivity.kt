@@ -73,6 +73,9 @@ class MainActivity : ComponentActivity() {
                             viewModel.signOut()
                         },
                         onZugkraft = { showZugkraft = true },
+                        onSeen = viewModel::setSeen,
+                        onDelete = viewModel::delete,
+                        onUndoDelete = viewModel::undoDelete,
                     )
                 }
                 if (showZugkraft && state.signedIn) {
@@ -121,6 +124,11 @@ class MainActivity : ComponentActivity() {
             onReplyAll = action(ReplyMode.REPLY_ALL),
             onForward = action(ReplyMode.FORWARD),
             onEditDraft = if (body == null || !isDraft) null else ({ editDraft(item, body) }),
+            onUnread = {
+                viewModel.closeReader()
+                viewModel.setSeen(item, seen = false)
+            },
+            onDelete = { viewModel.delete(item) },
             senderInfo = {
                 val access = customers.access
                 val sender = customers.sender?.takeIf { it.messageId == item.message.id }

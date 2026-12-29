@@ -35,6 +35,11 @@ fun Avatar(name: String, tone: AccountTone, modifier: Modifier = Modifier) {
 }
 
 @Composable
+fun AccountDot(accountId: Int) {
+    Box(Modifier.size(10.dp).clip(CircleShape).background(accountTone(accountId).content))
+}
+
+@Composable
 fun EmptyState(icon: ImageVector, text: String, modifier: Modifier = Modifier) {
     Column(
         modifier = modifier.fillMaxWidth().padding(horizontal = 40.dp, vertical = 72.dp),

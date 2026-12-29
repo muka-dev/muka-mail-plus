@@ -252,9 +252,40 @@ class MailRepositoryTest {
         cache.saveMessages(listOf(cached(1, 300)))
         respond("PUT messages/1/flags", "[]")
 
-        repository.markSeen(cached(1, 300))
+        repository.setSeen(cached(1, 300), seen = true)
 
         assertTrue(cache.messages(11, limit = 1).single().flags.seen)
+    }
+
+    @Test
+    fun forgetsADeletedMessage() = runTest {
+        cache.saveMessages(listOf(cached(1, 300), cached(2, 200)))
+        respond("DELETE messages/1", "[]")
+
+        repository.delete(cached(1, 300))
+
+        assertEquals(listOf(2), cache.messages(11, limit = 5).map { it.id })
+    }
+
+    @Test
+    fun forgetsAMessageTheServerNoLongerHas() = runTest {
+        cache.saveMessages(listOf(cached(1, 300)))
+        responses["DELETE messages/1"] = MockResponse().setResponseCode(403)
+
+        repository.delete(cached(1, 300))
+
+        assertTrue(cache.messages(11, limit = 5).isEmpty())
+    }
+
+    @Test
+    fun keepsAMessageThatCouldNotBeDeleted() = runTest {
+        cache.saveMessages(listOf(cached(1, 300)))
+        responses["DELETE messages/1"] = MockResponse().setResponseCode(500)
+
+        val result = runCatching { repository.delete(cached(1, 300)) }
+
+        assertTrue(result.exceptionOrNull() is HttpException)
+        assertEquals(listOf(1), cache.messages(11, limit = 5).map { it.id })
     }
 
     @Test
