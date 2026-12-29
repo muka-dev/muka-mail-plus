@@ -56,7 +56,8 @@ data class MessageBody(
 
 @Serializable
 data class MailboxChanges(
-    val newMessages: List<Message> = emptyList(),
-    val vanishedMessages: List<Int> = emptyList(),
+    @SerialName("newMessages") val added: List<Message> = emptyList(),
+    @SerialName("changedMessages") val changed: List<Message> = emptyList(),
+    @SerialName("vanishedMessages") val removedIds: List<Int> = emptyList(),
     val syncedAt: Long? = null,
 )

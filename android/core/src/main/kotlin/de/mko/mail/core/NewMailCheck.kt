@@ -22,11 +22,11 @@ class NewMailCheck(private val api: MailApi) {
             val inboxes = orNull { api.mailboxes(account.id) }.orEmpty().filter { it.isInbox }
             for (inbox in inboxes) {
                 val mark = marks[inbox.id]
-                val changes = orNull { api.changes(inbox.id, mark.idsToSend(), mark?.syncedAt) } ?: continue
+                val changes = orNull { api.sync(inbox.id, mark.idsToSend(), mark?.syncedAt) } ?: continue
                 // The server answers like this while it is still caching the mailbox for the first time.
-                if (changes.syncedAt == null && changes.newMessages.isEmpty()) continue
+                if (changes.syncedAt == null && changes.added.isEmpty()) continue
                 if (mark != null) {
-                    found += changes.newMessages
+                    found += changes.added
                         .filter { it.id > mark.highestId && !it.flags.seen }
                         .map { InboxItem(account, it) }
                 }
@@ -42,11 +42,11 @@ class NewMailCheck(private val api: MailApi) {
         this?.known?.keys?.toList()?.takeIf { it.size >= MIN_KNOWN }.orEmpty()
 
     private fun InboxMark?.after(changes: MailboxChanges): InboxMark {
-        val known = this?.known.orEmpty() - changes.vanishedMessages.toSet() +
-            changes.newMessages.associate { it.id to it.sentAt }
+        val known = this?.known.orEmpty() - changes.removedIds.toSet() +
+            changes.added.associate { it.id to it.sentAt }
         return InboxMark(
             known = known.entries.sortedByDescending { it.value }.take(MAX_KNOWN).associate { it.toPair() },
-            highestId = maxOf(this?.highestId ?: 0, changes.newMessages.maxOfOrNull { it.id } ?: 0),
+            highestId = maxOf(this?.highestId ?: 0, changes.added.maxOfOrNull { it.id } ?: 0),
             syncedAt = changes.syncedAt,
         )
     }

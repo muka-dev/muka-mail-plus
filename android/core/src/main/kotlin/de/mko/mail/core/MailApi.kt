@@ -5,7 +5,6 @@
 package de.mko.mail.core
 
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.encodeToString
 import okhttp3.HttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -32,17 +31,10 @@ class MailApi(private val http: OkHttpClient, private val credentials: Credentia
 
     suspend fun body(messageId: Int): MessageBody = decode(get(url("messages/$messageId/body").build()))
 
-    suspend fun sync(mailboxId: Int) {
-        send("POST", url("mailboxes/$mailboxId/sync").build(), """{"ids":[],"init":true}""")
+    suspend fun sync(mailboxId: Int, knownIds: List<Int> = emptyList(), changedSince: Long? = null): MailboxChanges {
+        val request = json.encodeToString(SyncRequest(knownIds, init = true, changedSince))
+        return decode(send("POST", url("mailboxes/$mailboxId/sync").build(), request))
     }
-
-    suspend fun changes(mailboxId: Int, knownIds: List<Int>, changedSince: Long?): MailboxChanges = decode(
-        send(
-            "POST",
-            url("mailboxes/$mailboxId/sync").build(),
-            json.encodeToString(ChangesRequest(knownIds, init = true, changedSince)),
-        ),
-    )
 
     suspend fun markSeen(messageId: Int) {
         send("PUT", url("messages/$messageId/flags").build(), """{"flags":{"seen":true}}""")
@@ -60,7 +52,7 @@ class MailApi(private val http: OkHttpClient, private val credentials: Credentia
     private class MailboxesResponse(val mailboxes: List<Mailbox>)
 
     @Serializable
-    private class ChangesRequest(val ids: List<Int>, val init: Boolean, val changedSince: Long?)
+    private class SyncRequest(val ids: List<Int>, val init: Boolean, val changedSince: Long? = null)
 
     private companion object {
         val JSON = "application/json".toMediaType()
