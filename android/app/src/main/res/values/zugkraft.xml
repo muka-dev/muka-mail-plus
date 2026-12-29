@@ -25,5 +25,4 @@
     <string name="zugkraft_sends_only_this">Only this is sent to Zugkraft, no attachments.</string>
     <string name="zugkraft_confirm">Add</string>
     <string name="zugkraft_error_take_over">Could not be added. Please try again.</string>
-    <string name="close">Close</string>
 </resources>
